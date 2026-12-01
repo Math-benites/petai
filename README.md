@@ -11,6 +11,11 @@ Barra de consumo do **Claude Code** para Windows, sempre no topo, com um mascote
   estrelas cadentes à noite, estrelas piscando, nuvens à deriva, faíscas enquanto o Claude trabalha, brilho ao
   terminar, borda pulsando quando precisa de você e animação de abertura. Tudo pode ser desligado no menu
   ("Efeitos visuais", "Clima real na cena"); "Prévia do clima" mostra cada condição.
+- **Codex** (opcional): se você estiver logado no Codex, aparece uma segunda linha embaixo da do Claude com as barras **azuis** de 5h e 7d, e na cena surge um
+  parceiro: o mesmo mascote, preto com olhos azuis, que reflete o estado do Codex (escrevendo, parado, dormindo), comemora
+  quando ele termina, cumprimenta quando o Claude termina e de vez em quando o Claude vai até ele para se cumprimentarem (lidas do `rate_limits` dos rollouts em
+  `~\.codex\sessions`, sem rede). Só mostra o que estiver logado; sem nenhum login avisa para rodar `claude` ou
+  `codex` na CLI. Menu: "Mostrar uso do Codex".
 - Modo **barra** (horizontal, no topo da tela) ou **cartão**.
 - Só biblioteca padrão do Python (tkinter). Sem `pip`, sem Electron.
 

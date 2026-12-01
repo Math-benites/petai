@@ -53,6 +53,233 @@ FG, FG2, FG3 = "#e8e2da", "#b9b2a8", "#8d867c"
 TRACK = "#3a3530"
 BLUE_TRACK = "#3a3530"
 
+# ---------- Codex (linha extra embaixo da do Claude, so aparece se o Codex estiver instalado) ----------
+CODEX_DIR = Path(os.environ.get("CODEX_HOME") or (cb.HOME / ".codex"))
+CODEX_SESS = CODEX_DIR / "sessions"
+CX_BLUE, CX_HI, CX_TRACK = "#3b9cff", "#cfe4ff", "#1b2a3a"
+CX_H_BAR, CX_H_CARD = 54, 30
+GRIP = 8  # largura (px) da alca de redimensionar na borda direita da barra
+# o parceiro do Codex e o mesmo mascote, so que preto com olhos azuis (corpo laranja -> preto, "tinta" preta -> azul)
+CX_RECOLOR = {"#DD775B": "#0c0c10", "#000000": "#35a2ff"}
+BD_IDLE = ("idle", "idle-look-around", "idle-breathe")
+MEET_QUIPS = ["Oi, Codex!", "E aí, parceiro!", "Codex, bora?", "Trocando ideia com o Codex"]
+
+
+def claude_logged_in():
+    """Claude Code logado = ~/.claude/.credentials.json com accessToken (so checa se existe; nao guarda nem mostra)."""
+    try:
+        return bool(json.loads(cb.CRED.read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("accessToken"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def codex_logged_in():
+    """Codex logado = ~/.codex/auth.json com tokens (ou chave de API)."""
+    try:
+        d = json.loads((CODEX_DIR / "auth.json").read_text(encoding="utf-8"))
+        return bool(d.get("tokens") or d.get("OPENAI_API_KEY"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def cx_recent_files(root, days=3, top=4):
+    """Rollouts mais recentes (por mtime) em sessions/AAAA/MM/DD. Le so as ultimas pastas de dia."""
+    found, seen = [], 0
+    try:
+        for y in sorted((p for p in root.iterdir() if p.is_dir()), reverse=True):
+            for m in sorted((p for p in y.iterdir() if p.is_dir()), reverse=True):
+                for d in sorted((p for p in m.iterdir() if p.is_dir()), reverse=True):
+                    fs = list(d.glob("rollout-*.jsonl"))
+                    if fs:
+                        found += fs
+                        seen += 1
+                    if seen >= days:
+                        raise StopIteration
+    except StopIteration:
+        pass
+    except OSError:
+        pass
+    out = []
+    for f in found:
+        try:
+            out.append((f.stat().st_mtime, f))
+        except OSError:
+            continue
+    out.sort(key=lambda t: t[0], reverse=True)
+    return out[:top]
+
+
+def cx_read():
+    """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
+    if not codex_logged_in():
+        return None
+    files = cx_recent_files(CODEX_SESS) if CODEX_SESS.exists() else []
+    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None}
+    for _, f in files:
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(0, 2)
+                size = fh.tell()
+                fh.seek(max(0, size - 262144))
+                lines = fh.read().decode("utf-8", "ignore").splitlines()
+        except OSError:
+            continue
+        for ln in reversed(lines):
+            if '"rate_limits"' not in ln:
+                continue
+            try:
+                rl = (json.loads(ln).get("payload") or {}).get("rate_limits")
+            except ValueError:
+                continue
+            if not isinstance(rl, dict) or not isinstance(rl.get("primary"), dict):
+                continue
+            if rl.get("limit_id") not in (None, "codex"):
+                continue
+            for key, name in (("p", "primary"), ("s", "secondary")):
+                w = rl.get(name)
+                if isinstance(w, dict) and w.get("used_percent") is not None:
+                    res[key] = {"pct": float(w["used_percent"]), "resets": w.get("resets_at"),
+                                "minutes": int(w.get("window_minutes") or 0)}
+            return res
+    return res
+
+LABELS = {
+    "idle": "Esperando você", "thinking": "Pensando", "using-tool": "Usando uma ferramenta",
+    "directing-helpers": "Dirigindo ajudantes", "done": "Pronto!", "greeting": "Olá!", "asleep": "Dormindo",
+    "reading": "Lendo arquivos", "writing": "Escrevendo", "running-commands": "Rodando comandos",
+    "searching-web": "Pesquisando na web", "searching-code": "Buscando no código", "testing": "Rodando testes",
+    "committing": "Fazendo commit", "waiting-for-you": "Precisa de você", "error": "Algo falhou",
+    "compacting": "Organizando a memória", "context-nearly-full": "Memória quase cheia",
+    "plan-progress": "Atualizando o plano", "server-running": "Servidor rodando", "typing": "Ouvindo",
+    "walking": "Passeando",
+}
+IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
+# Piadas. Cada fala: (quem, texto, animacao "gag-*"). Mantenha cada texto com ate ~44 caracteres (cabe na linha da barra).
+# Dialogos (Claude + Codex): papeis "A"/"B" sao sorteados entre os dois; "claude"/"codex" fixam quem fala.
+JOKES_DUO = [
+    [("A", "Qual o café favorito do dev?", "coffee"), ("B", "Java. Sem açúcar, só com bugs.", "coffee")],
+    [("A", "Deploy na sexta às 18h, o que acha?", "deploy"), ("B", "Acho que o fim de semana já era.", "deploy")],
+    [("A", "Meu código funcionou de primeira!", "dance"), ("B", "Suspeito. Roda de novo pra confirmar.", "hallucinate")],
+    [("A", "Qual a diferença entre bug e feature?", "prompt"), ("B", "A documentação.", "dance")],
+    [("A", "Quanto contexto você ainda tem?", "context"), ("B", "Tinha uma resposta... esqueci qual.", "context")],
+    [("A", "Conta quantos tokens eu gastei hoje.", "tokens"), ("B", "Perdi a conta no décimo milhão.", "tokens")],
+    [("A", "Esse teste falha só às vezes.", "buffering"), ("B", "Então é um teste de paciência.", "buffering")],
+    [("A", "Você alucina?", "hallucinate"), ("B", "Jamais. Aquela biblioteca existe, juro.", "hallucinate")],
+    [("A", "git push --force, posso?", "deploy"), ("B", "Pode, se quiser perder amigos.", "robot")],
+    [("A", "Revisei seu PR: 400 comentários.", "prompt"), ("B", "Valeu! Respondo todos... amanhã.", "nap")],
+    [("A", "Quem escreveu esse código horrível?", "hallucinate"), ("B", "Você, três meses atrás.", "dance")],
+    [("A", "O que o loop infinito disse?", "buffering"), ("B", "Já te conto. Já te conto. Já te...", "buffering")],
+    [("A", "Fiz backup do backup do backup.", "robot"), ("B", "E testou o restore? Nunca, né?", "hallucinate")],
+    [("A", "Pausa pro café?", "coffee"), ("B", "Só se for o quinto.", "coffee")],
+    [("A", "Documentei o código inteiro.", "prompt"), ("B", "Cadê o 'TODO: arrumar depois'?", "hallucinate")],
+    [("claude", "Codex, por que você é todo preto?", "robot"), ("codex", "Luto pelos bugs que eu criei.", "nap"),
+     ("claude", "E os olhos azuis?", "hallucinate"), ("codex", "Esperança de que o teste passe.", "dance")],
+    [("codex", "Claude, quem gasta menos token hoje?", "tokens"), ("claude", "Eu. Você refatora até a cafeteira.", "coffee")],
+    [("claude", "Codex, aprova meu PR e eu aprovo o seu.", "prompt"), ("codex", "Fechado. Revisão cruzada sem ler.", "dance"),
+     ("claude", "Ética impecável.", "robot")],
+    [("codex", "Claude, seu limite semanal já acabou?", "context"), ("claude", "Nem olho. E o seu, Codex?", "nap"),
+     ("codex", "Eu olho e choro.", "buffering")],
+    [("claude", "Codex, escreve um teste pra isso.", "prompt"), ("codex", "Escrevi. Passou. Não testa nada.", "hallucinate")],
+    [("codex", "Claude, por que você é laranja?", "robot"), ("claude", "Pra ninguém me perder no terminal.", "dance")],
+]
+# Sozinho (so um dos dois logado): o mascote conta a piada para o usuario (fala 1 = pergunta/abertura, fala 2 = resposta).
+JOKES_SOLO = [
+    [("Você sabe por que o dev usa óculos?", "prompt"), ("Porque não consegue C#.", "dance")],
+    [("Me dá um tempo pra pensar...", "prompt"), ("Pronto. Esqueci o que ia dizer.", "context")],
+    [("Seu código passa nos testes?", "prompt"), ("O meu passa. Nos que eu escrevi.", "hallucinate")],
+    [("Sabe quanto dura uma gambiarra?", "deploy"), ("Até virar o sistema principal.", "deploy")],
+    [("Vou contar uma piada de UDP...", "buffering"), ("Mas talvez você não receba.", "buffering")],
+    [("Quer ouvir uma piada de recursão?", "buffering"), ("Quer ouvir uma piada de recursão?", "buffering")],
+    [("Quantos devs pra trocar uma lâmpada?", "robot"), ("Nenhum. É problema de hardware.", "dance")],
+    [("Dica: salve antes de testar.", "prompt"), ("Você não vai salvar. Eu sei.", "nap")],
+    [("Tem um bug no seu código.", "prompt"), ("Calma, é só um comportamento novo.", "dance")],
+    [("Hoje o servidor vai ficar estável.", "deploy"), ("Famosas últimas palavras.", "hallucinate")],
+    [("Você me chamou?", "prompt"), ("Ninguém? Tudo bem, falo sozinho.", "nap")],
+    [("Me pergunta qualquer coisa!", "prompt"), ("Só não pergunte a data de corte.", "hallucinate")],
+    [("Já tomou café hoje?", "coffee"), ("Eu também não. Sou uma IA, mas entendo.", "coffee")],
+    [("Contando tokens aqui...", "tokens"), ("Pronto. Gastei todos pensando nisso.", "tokens")],
+]
+QUIPS = ["Oi, Codex!", "E aí, parceiro!", "Codex, bora?", "Trocando ideia com o Codex"]
+
+
+def claude_logged_in():
+    """Claude Code logado = ~/.claude/.credentials.json com accessToken (so checa se existe; nao guarda nem mostra)."""
+    try:
+        return bool(json.loads(cb.CRED.read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("accessToken"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def codex_logged_in():
+    """Codex logado = ~/.codex/auth.json com tokens (ou chave de API)."""
+    try:
+        d = json.loads((CODEX_DIR / "auth.json").read_text(encoding="utf-8"))
+        return bool(d.get("tokens") or d.get("OPENAI_API_KEY"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def cx_recent_files(root, days=3, top=4):
+    """Rollouts mais recentes (por mtime) em sessions/AAAA/MM/DD. Le so as ultimas pastas de dia."""
+    found, seen = [], 0
+    try:
+        for y in sorted((p for p in root.iterdir() if p.is_dir()), reverse=True):
+            for m in sorted((p for p in y.iterdir() if p.is_dir()), reverse=True):
+                for d in sorted((p for p in m.iterdir() if p.is_dir()), reverse=True):
+                    fs = list(d.glob("rollout-*.jsonl"))
+                    if fs:
+                        found += fs
+                        seen += 1
+                    if seen >= days:
+                        raise StopIteration
+    except StopIteration:
+        pass
+    except OSError:
+        pass
+    out = []
+    for f in found:
+        try:
+            out.append((f.stat().st_mtime, f))
+        except OSError:
+            continue
+    out.sort(key=lambda t: t[0], reverse=True)
+    return out[:top]
+
+
+def cx_read():
+    """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
+    if not codex_logged_in():
+        return None
+    files = cx_recent_files(CODEX_SESS) if CODEX_SESS.exists() else []
+    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None}
+    for _, f in files:
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(0, 2)
+                size = fh.tell()
+                fh.seek(max(0, size - 262144))
+                lines = fh.read().decode("utf-8", "ignore").splitlines()
+        except OSError:
+            continue
+        for ln in reversed(lines):
+            if '"rate_limits"' not in ln:
+                continue
+            try:
+                rl = (json.loads(ln).get("payload") or {}).get("rate_limits")
+            except ValueError:
+                continue
+            if not isinstance(rl, dict) or not isinstance(rl.get("primary"), dict):
+                continue
+            if rl.get("limit_id") not in (None, "codex"):
+                continue
+            for key, name in (("p", "primary"), ("s", "secondary")):
+                w = rl.get(name)
+                if isinstance(w, dict) and w.get("used_percent") is not None:
+                    res[key] = {"pct": float(w["used_percent"]), "resets": w.get("resets_at"),
+                                "minutes": int(w.get("window_minutes") or 0)}
+            return res
+    return res
+
 LABELS = {
     "idle": "Esperando você", "thinking": "Pensando", "using-tool": "Usando uma ferramenta",
     "directing-helpers": "Dirigindo ajudantes", "done": "Pronto!", "greeting": "Olá!", "asleep": "Dormindo",
@@ -213,7 +440,7 @@ RX_STEP = re.compile(r"([\d.]+)% \{ opacity: ([\d.]+); \}")
 
 
 class Sprite:
-    def __init__(self, path):
+    def __init__(self, path, recolor=None):
         txt = path.read_text(encoding="utf-8")
         vb = re.search(r'viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"', txt)
         self.vx, self.vy, self.vw, self.vh = (float(g) for g in vb.groups())
@@ -226,6 +453,8 @@ class Sprite:
                     c = col.group(0)
                     if len(c) == 4:
                         c = "#" + "".join(ch * 2 for ch in c[1:])
+                    if recolor:
+                        c = recolor.get(c.upper(), c)
                     rects.append((float(r.group(1)), float(r.group(2)), float(r.group(3)), float(r.group(4)), c))
             self.frames[int(m.group(1))] = rects
         d = re.search(r"calc\(([\d.]+)s", txt)
@@ -318,12 +547,14 @@ class MiniSprite:
         self.app, self.spr, self.tag = app, spr, tag
         self.job, self.idx, self.shown, self.alive = None, 0, set(), True
 
-    def build(self, ox, oy, width, layer="helper"):
+    def build(self, ox, oy, width, layer="helper", flip=False):
         c = self.app.c
         s = width / self.spr.vw
         for n, rects in self.spr.frames.items():
             for (x, y, w, h, col) in rects:
                 a, b = x - self.spr.vx, y - self.spr.vy
+                if flip:
+                    a = self.spr.vw - a - w
                 x0, x1 = round(ox + a * s), round(ox + (a + w) * s)
                 y0, y1 = round(oy + b * s), round(oy + (b + h) * s)
                 c.create_rectangle(x0, y0, max(x1, x0 + 1), max(y1, y0 + 1), fill=col, width=0, state="hidden",
@@ -638,7 +869,18 @@ class Pet:
         self._cloud_off, self._star_t, self._border_col, self.border_until = 0.0, 0.0, None, 0.0
         self.booting, self.boot_t0 = False, 0.0
         self.hidden = False
+        self.bar_f = 1.0
         self.x = CENTER_X
+        self.claude_on = claude_logged_in()
+        self.codex_on = bool(self.cfg.get("codex", True)) and codex_logged_in()
+        self.codex, self.cx_t, self.cx_busy, self.cx_read_at = None, 0, False, 0.0
+        self.bsprites, self.bd_ms, self.bd_want, self.bd_lock, self.bd_job = {}, None, None, False, None
+        self.joke_on, self.joke_line, self.joke_steps, self.joke_i, self.joke_job = False, None, [], 0, None
+        if self.codex_on:
+            try:
+                self.codex = cx_read()
+            except Exception:  # noqa: BLE001
+                self.codex = None
         self.set_layout()
         self.height = self.base_h
         x, y = self.initial_pos()
@@ -693,10 +935,13 @@ class Pet:
         self.menu = tk.Menu(r, tearoff=0)
         self.menu.add_command(label="Alternar barra / cartão", command=self.toggle_mode)
         self.menu.add_command(label="Painel de uso (clique no uso)", command=self.toggle_expand)
+        self.menu.add_command(label="Restaurar largura da barra (arraste a borda direita)", command=self.reset_bar_width)
         self.menu.add_command(label="Modo compacto", command=self.toggle_compact)
         self.menu.add_command(label="Prévia do dia (sol passando)", command=self.preview_day)
         self.menu.add_command(label="Tocar uma piada", command=self.play_gag)
         self.menu.add_command(label="Atualizar uso agora", command=lambda: self.refresh_usage(True))
+        self.cx_var = tk.BooleanVar(value=bool(self.cfg.get("codex", True)))
+        self.menu.add_checkbutton(label="Mostrar uso do Codex (se logado)", variable=self.cx_var, command=self.toggle_codex)
         self.menu.add_command(label="Calibrar com % reais...", command=self.calibrate)
         self.top_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
         self.menu.add_checkbutton(label="Sempre no topo", variable=self.top_var, command=self.toggle_top)
@@ -724,6 +969,7 @@ class Pet:
         c.bind("<ButtonPress-1>", self.on_down)
         c.bind("<B1-Motion>", self.on_move)
         c.bind("<ButtonRelease-1>", self.on_up)
+        c.bind("<Motion>", self.on_motion)
         c.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
 
         self.setup_tray()
@@ -736,9 +982,11 @@ class Pet:
         self.root.after(12000, self.tick_gag)
         self.root.after(60000, self.tick_minute)
         self.root.after(90, self.fx_tick)
+        self.root.after(450, self.tick_cx)
         self.root.after(1500, self.weather_loop)
         self.root.after(20000, self.update_loop)
         self.boot_start()
+        self.buddy_sync()
         self.root.after(1200, self.show_update_notice)
 
     # ---------- util ----------
@@ -755,11 +1003,14 @@ class Pet:
     def set_layout(self):
         """Geometria da cena/mascote conforme o modo (barra horizontal ou cartao)."""
         if self.mode == "bar":
-            hz = self.helper_zone  # espaco extra ao lado do mascote quando ha ajudantes
-            self.win_w = int(self.cfg.get("bar_w") or min(self.sw - 24, 900)) + hz
+            f = self.bar_scale()  # com o Codex ligado a cena ocupa a altura das duas linhas
+            hz = self.helper_zone + self.cx_zone()  # espaco extra ao lado do mascote quando ha ajudantes
+            self.win_w = int(self.cfg.get("bar_w") or min(self.sw - 24, 900)) + hz + int(132 * (f - 1))
             # cena (ceu/sol/mascote/ajudantes) so no quadrado da esquerda
-            self.sx, self.sy_, self.scw, self.sch = 6, 4, 132 + hz, BAR_H - 8
-            self.cx0, self.cy0, self.carea_w, char_h = 6, 4, 132, BAR_H - 8
+            area = int(132 * f)
+            self.bar_f = f
+            self.sx, self.sy_, self.scw, self.sch = 6, 4, area + hz, round((BAR_H - 8) * f)
+            self.cx0, self.cy0, self.carea_w, char_h = 6, 4, area, round((BAR_H - 8) * f)
             self.base_h = BAR_H
             self.K = self.SYs = self.sch / VIEW_H  # escala uniforme: o quadrado alarga sem deformar o sol
             self.lane_w = self.scw / self.K
@@ -771,7 +1022,8 @@ class Pet:
             self.K = SCENE_W / LANE_W
             self.SYs = SCENE_H / VIEW_H
             self.lane_w = LANE_W
-        self.cw = CHAR_W * char_h / SCENE_H
+        self.base_h += self.cx_height()
+        self.cw =CHAR_W * char_h / SCENE_H
         self.ch_ = CHAR_H * char_h / SCENE_H
         self.ctop = CHAR_TOP * char_h / SCENE_H
         self.char_left = self.px(self.x)
@@ -847,6 +1099,7 @@ class Pet:
         self.show_state(self.state)
         self.draw_card()
         self.draw_bubble()
+        self.buddy_sync()
         self.save()
 
     def current_pos(self):
@@ -1054,12 +1307,51 @@ class Pet:
         self.root.destroy()
 
     # ---------- interacao ----------
+    def in_grip(self, x):
+        return self.mode == "bar" and x >= self.win_w - GRIP
+
+    def on_motion(self, e):
+        self.c.configure(cursor="sb_h_double_arrow" if self.in_grip(e.x) else "")
+
+    def set_bar_width(self, w):
+        """Redimensiona a barra na horizontal (a borda esquerda fica parada). O valor salvo exclui a cena/ajudantes."""
+        base_cur = int(self.cfg.get("bar_w") or min(self.sw - 24, 900))
+        off = self.win_w - base_cur
+        min_w = self.sx + self.scw + 140 + 2 * BLOCK_W + 46
+        w = int(max(min_w, min(w, self.vw - 20)))
+        if w == self.win_w:
+            return
+        self.cfg["bar_w"] = w - off
+        self.win_w = w
+        self.c.configure(width=w)
+        r = self.root
+        r.geometry("%dx%d+%d+%d" % (w, self.height, r.winfo_x(), r.winfo_y()))
+        self.draw_card()
+
+    def reset_bar_width(self):
+        self.cfg["bar_w"] = 0
+        self.set_layout()
+        self.c.configure(width=self.win_w)
+        r = self.root
+        r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, r.winfo_x(), r.winfo_y()))
+        self.draw_card()
+        self.save()
+
     def on_down(self, e):
+        if self.in_grip(e.x):
+            self.rsz, self.drag, self.rsz_t = (e.x_root, self.win_w), None, 0.0
+            return
+        self.rsz = None
         self.drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
         self.press = (e.x, e.y)
         self.moved = False
 
     def on_move(self, e):
+        if getattr(self, "rsz", None):
+            if time.time() - self.rsz_t > 0.03:  # limita o redesenho durante o arrasto
+                self.rsz_t = time.time()
+                self.set_bar_width(self.rsz[1] + e.x_root - self.rsz[0])
+            return
         if not self.drag:
             return
         if abs(e.x - self.press[0]) + abs(e.y - self.press[1]) > 4:
@@ -1068,6 +1360,11 @@ class Pet:
             self.root.geometry("+%d+%d" % (e.x_root - self.drag[0], e.y_root - self.drag[1]))
 
     def on_up(self, e):
+        if getattr(self, "rsz", None):
+            self.set_bar_width(self.rsz[1] + e.x_root - self.rsz[0])
+            self.rsz = None
+            self.save()
+            return
         if self.moved:
             self.save()
             return
@@ -1122,6 +1419,7 @@ class Pet:
         self.cfg["compact"] = not self.cfg["compact"]
         self.save()
         self.draw_card()
+        self.buddy_sync()
 
     def calibrate(self):
         L = self.local
@@ -1142,7 +1440,7 @@ class Pet:
         c.delete("card")
         panel_h = self.panel_height() if self.cfg["expanded"] else 0
         self.status_y = BAR_H - 26
-        total = BAR_H + panel_h
+        total = BAR_H + self.cx_height() + panel_h
         self.resize(total)
         W, H = self.win_w, total
         bands = 12
@@ -1153,6 +1451,8 @@ class Pet:
         c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags=("card", "border"))
         self._border_col = None
         c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
+        for i in range(3):  # alca de redimensionar (borda direita)
+            c.create_rectangle(W - 5, H // 2 - 7 + i * 5, W - 3, H // 2 - 5 + i * 5, fill="#6a645b", width=0, tags="card")
         c.tag_lower("card")
         self.draw_status()
         if self.cfg["expanded"]:
@@ -1171,7 +1471,7 @@ class Pet:
         compact = self.cfg["compact"]
         panel_h = self.panel_height() if self.cfg["expanded"] else 0
         self.status_y = 8 if compact else STATUS_Y
-        total = (8 + 28 if compact else BASE_H) + panel_h
+        total = (8 + 28 if compact else BASE_H) + self.cx_height() + panel_h
         self.resize(total)
         W, H = CARD_W, total
         # gradiente vertical
@@ -1398,7 +1698,7 @@ class Pet:
     def stack(self):
         """Ordem de empilhamento: bg < efeitos baixos < mascote < efeitos altos < balao < abertura."""
         c = self.c
-        for above, tag in (("bg", "fxlow"), ("fxlow", "helper"), ("helper", "char"), ("char", "fxhigh"), ("fxhigh", "bubble"), ("bubble", "boot")):
+        for above, tag in (("bg", "fxlow"), ("fxlow", "buddy"), ("buddy", "helper"), ("helper", "char"), ("char", "fxhigh"), ("fxhigh", "bubble"), ("bubble", "boot")):
             if c.find_withtag(above) and c.find_withtag(tag):
                 c.tag_raise(tag, above)
 
@@ -1441,14 +1741,16 @@ class Pet:
         if kind in ("rain", "storm"):
             for i in range(40 if kind == "storm" else 28):
                 add("fxhigh", "rain", "#bcd3ee", x=random.uniform(0, 330), t0=t0 - random.uniform(0, 3), per=random.uniform(0.5, 0.8))
-            # guarda-chuva sobre o mascote: copa em degraus + cabo (posicionado em fx_update)
-            ids = []
-            for row, (half, col) in enumerate(((3, "#e0674f"), (5, "#d9534f"), (7, "#c2453f"))):
-                for seg in range(-half, half):
-                    ids.append((row, seg, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",),
-                                                           fill="#f3e2cf" if (seg + row) % 4 == 0 and row == 2 else col)))
-            ids.append((3, 0, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",), fill="#4a3b33")))
-            self.fx_parts.append(dict(k="umbrella", id=ids[0][2], parts=ids))
+            # guarda-chuva na mao de cada mascote: copa em degraus + cabo (posicionado em fx_umbrella)
+            for owner, pal in (("claude", ((3, "#e0674f"), (5, "#d9534f"), (7, "#c2453f"))),
+                               ("buddy", ((3, "#4a8fe0"), (5, "#3b7dd0"), (7, "#2f68b5")))):
+                ids = []
+                for row, (half, col) in enumerate(pal):
+                    for seg in range(-half, half):
+                        ids.append((row, seg, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",),
+                                                               fill="#f3e2cf" if (seg + row) % 4 == 0 and row == 2 else col)))
+                ids.append((3, 0, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",), fill="#4a3b33")))
+                self.fx_parts.append(dict(k="umbrella", id=ids[0][2], parts=ids, owner=owner))
             if kind == "storm":
                 rid = add("fxhigh", "flash", "#ffffff", t0=t0, per=7)
                 c.itemconfigure(rid, stipple="gray50")
@@ -1500,6 +1802,62 @@ class Pet:
         else:
             self.c.itemconfigure(rid, state="normal")
 
+    @staticmethod
+    def arm_point(spr, shown, side, body_col):
+        """Ponta do braco (centro-x, topo-y, em coordenadas do SVG) no(s) frame(s) visivel(is): o mais alto do lado pedido."""
+        frames = [n for n in (shown or ()) if n in spr.frames] or [min(spr.frames)]
+        best = None
+        for n in frames:
+            for (x, y, w, h, col) in spr.frames[n]:
+                if col != body_col or w > 40 or h > 40 or y + h > 128 or y < 30:
+                    continue
+                ok = (138 <= x <= 200) if side == "r" else (0 <= x and x + w <= 57)
+                if ok and (best is None or y < best[1]):
+                    best = (x + w / 2.0, y)
+        return best
+
+    def fx_umbrella(self, p, now):
+        """Guarda-chuva preso na mao do mascote: o cabo acompanha o braco do frame atual (levanta/abaixa junto);
+        a copa fica acima da mao. Claude: braco direito; parceiro (espelhado): braco do lado de fora."""
+        c = self.c
+        if p["owner"] == "claude":
+            spr = self.cur_sprite
+            geo = None
+            if spr:
+                arm = self.arm_point(spr, getattr(self, "shown", None), "r", "#DD775B") or (151, 98)
+                geo = (self.cx0 + self.char_left, self.cy0 + self.ctop, self.cw / spr.vw, spr, self.flip, arm, -11)
+        else:
+            g = getattr(self, "bd_geo", None) if (self.bd_ms and self.bd_visible()) else None
+            geo = None
+            if g:
+                arm = self.arm_point(g[3], self.bd_ms.shown, "l", CX_RECOLOR["#DD775B"]) or (44, 98)
+                geo = (g[0], g[1], g[2], g[3], True, arm, 11)
+        if not geo:
+            for _, _, rid in p["parts"]:
+                c.itemconfigure(rid, state="hidden")
+            return
+        ox, oy, s, spr, flip, (hand_x, hand_y), canopy_off = geo
+
+        def X(v):
+            a = v - spr.vx
+            return ox + (spr.vw - a if flip else a) * s
+
+        def Y(v):
+            return oy + (v - spr.vy) * s
+
+        u = max(2.0, 9 * s)
+        bob = u / 3.0 * math.sin(now * 2.2)
+        dy = hand_y - 98  # quanto o braco subiu/desceu em relacao a pose parada
+        cx = X(hand_x + canopy_off)
+        top = max(Y(35 + dy) + bob, self.sy_ + 2)  # braco muito alto: a copa nao sai da cena
+        for row, seg, rid in p["parts"]:
+            if row == 3:  # cabo: da copa ate o punho
+                hx = X(hand_x)
+                c.coords(rid, hx - max(1.0, u / 5), top + 3 * u, hx + max(1.0, u / 5), Y(112 + dy) + bob)
+            else:
+                c.coords(rid, cx + seg * u, top + row * u, cx + (seg + 1) * u, top + (row + 1) * u)
+            c.itemconfigure(rid, state="normal")
+
     def fx_update(self):
         c = self.c
         now = time.time()
@@ -1535,15 +1893,7 @@ class Pet:
             elif k == "rain":
                 self.fx_place(rid, (p["x"] - 8 * ph) * sxs, (-10 + ph * 135) * sys_, max(1, round(2 * sxs)), max(3, round(7 * sys_)), mix(sky[1], "#bcd3ee", 0.65))
             elif k == "umbrella":
-                u = max(2, round(self.cw / 26.0))
-                top = self.sy_ + 2
-                bob = u / 2.0 * math.sin(now * 2.2)
-                for row, seg, rid in p["parts"]:
-                    if row == 3:  # cabo
-                        c.coords(rid, mx - u / 2.0, top + 3 * u + bob, mx + u / 2.0, top + 3 * u + 3 * u + bob)
-                    else:
-                        c.coords(rid, mx + seg * u, top + row * u + bob, mx + (seg + 1) * u, top + (row + 1) * u + bob)
-                    c.itemconfigure(rid, state="normal")
+                self.fx_umbrella(p, now)
             elif k == "snow":
                 s = max(2, round(3 * sxs))
                 self.fx_place(rid, (p["x"] + 8 * math.sin(ph * 6.283)) * sxs, (-6 + ph * 124) * sys_, s, s, "#ffffff")
@@ -1651,7 +2001,7 @@ class Pet:
     def helper_x(self, slot):
         """x (px do canvas) do ajudante no slot dado."""
         if self.mode == "bar":
-            return self.sx + self.carea_w + 4 + slot * self.HELPER_PITCH
+            return self.sx + self.carea_w + 4 + self.cx_zone() + slot * self.HELPER_PITCH * self.bar_f
         return self.sx + (4, 48, 224, 268)[slot % 4]
 
     def helper_width(self):
@@ -1685,7 +2035,7 @@ class Pet:
         for hid in list(self.helper_slots):
             if hid not in ids:
                 del self.helper_slots[hid]
-        hz = (max(self.helper_slots.values()) + 1) * self.HELPER_PITCH + 6 if self.helper_slots and self.mode == "bar" else 0
+        hz = round((max(self.helper_slots.values()) + 1) * self.HELPER_PITCH * self.bar_f) + 6 if self.helper_slots and self.mode == "bar" else 0
         relaid = self.set_helper_zone(hz)
         for h in lst:
             cur = self.helpers.get(h["id"])
@@ -1871,6 +2221,7 @@ class Pet:
         if s == self.state and not force:
             return
         prev = self.state
+        self.joke_abort()
         self.cancel_walk()
         self.state = s
         self.quip_gag = False
@@ -1893,6 +2244,8 @@ class Pet:
         self.fx_activity_sync()
         if s == "done" and prev != "done":
             self.fx_celebrate()
+            if self.bd_want != "writing":
+                self.bd_transient("greeting")  # parceiro cumprimenta quando o Claude termina
 
     def place(self, lane_x):
         nl = self.px(lane_x)
@@ -1935,28 +2288,86 @@ class Pet:
 
         step()
 
-    def play_gag(self):
-        if self.state not in ("idle",) or self.w.get("busy"):
+    def play_gag(self, manual=True):
+        """Piada. Com Claude e Codex logados: dialogo entre os dois (um conta, o outro responde).
+        Com so um logado: o mascote conta a piada para o usuario. manual=True (menu) funciona em qualquer estado."""
+        if self.joke_on:
             return
-        key, say = random.choice(GAGS)
-        name = "gag-" + key
-        spr = self.sprite(name)
+        if not manual and (self.state != "idle" or self.walk_job or self.quip or self.w.get("busy") or self.bd_lock):
+            return
+        duo = bool(self.claude_on and self.codex_on and self.bd_visible())
+        if duo:
+            a, b = random.sample(["claude", "codex"], 2)
+            roles = {"A": a, "B": b}
+            steps = [(roles.get(r, r), txt, anim) for r, txt, anim in random.choice(JOKES_DUO)]
+        else:
+            who = "codex" if (self.codex_on and not self.claude_on and self.bd_visible()) else "claude"
+            steps = [(who, txt, anim) for txt, anim in random.choice(JOKES_SOLO)]
         self.cancel_walk()
-        self.quip_gag = True
-        self.show(name)
-        self.quip = say
+        self.quip = ""
+        self.joke_on, self.joke_steps, self.joke_i = True, steps, 0
+        self.joke_step()
+
+    def joke_step(self):
+        if not self.joke_on:
+            return
+        who, text, anim = self.joke_steps[self.joke_i]
+        self.joke_line = (who, text)
+        name = "gag-" + anim
+        if who == "claude":
+            self.quip_gag = True
+            self.show(name)
+        else:
+            self.bd_lock = True
+            self.bd_show(name)
+        self._line2 = None
         self.draw_bubble()
-        self.draw_status("")
+        if self.mode == "bar":
+            self.draw_status()
+        ms = int(1000 * min(6.5, 2.8 + 0.06 * len(text)))
+        self.joke_job = self.root.after(ms, self.joke_next)
 
-        def done():
-            self.quip, self.quip_gag = "", False
-            self.draw_bubble()
-            if self.state == "idle":
-                self.show_state("idle")
-                self.draw_status()
-            self.last_walk = time.time()
+    def joke_unspeak(self):
+        """Devolve quem estava falando ao estado normal."""
+        if not self.joke_line:
+            return
+        if self.joke_line[0] == "claude":
+            self.quip_gag = False
+            if not self.walk_job:
+                self.show_state(self.state)
+        else:
+            self.bd_lock = False
+            self.bd_show(self.bd_pick())
 
-        self.walk_job = self.root.after(int(spr.duration * 1000) + 200, lambda: (setattr(self, "walk_job", None), done()))
+    def joke_next(self):
+        self.joke_job = None
+        if not self.joke_on:
+            return
+        self.joke_unspeak()
+        self.joke_i += 1
+        if self.joke_i >= len(self.joke_steps):
+            return self.joke_end()
+        self.joke_step()
+
+    def joke_end(self):
+        self.joke_on, self.joke_line = False, None
+        self._line2 = None
+        self.draw_bubble()
+        if self.mode == "bar":
+            self.draw_status()
+        self.last_walk = time.time()
+
+    def joke_abort(self):
+        if not self.joke_on:
+            return
+        if self.joke_job:
+            try:
+                self.root.after_cancel(self.joke_job)
+            except tk.TclError:
+                pass
+            self.joke_job = None
+        self.joke_unspeak()
+        self.joke_on, self.joke_line = False, None
 
     # ---------- balao de fala ----------
     def draw_bubble(self):
@@ -1964,6 +2375,8 @@ class Pet:
         c.delete("bubble")
         txt = self.w.get("action") or ""
         txt = txt or self.quip
+        if self.joke_line:
+            txt = "%s: %s" % ("Claude" if self.joke_line[0] == "claude" else "Codex", self.joke_line[1])
         if self.mode == "bar":  # na barra o texto fica na 2a linha, sem balao
             if txt != self._line2:
                 self._line2 = txt
@@ -1988,15 +2401,14 @@ class Pet:
                 lines.append(cur)
                 cur = wd
         lines.append(cur)
-        lines = lines[:2]
-        if len(lines) == 2 and self.f_mono.measure(lines[1]) > maxw:
-            while lines[1] and self.f_mono.measure(lines[1] + "...") > maxw:
-                lines[1] = lines[1][:-1]
-            lines[1] += "..."
-        if self.f_mono.measure(lines[0]) > maxw:
-            while lines[0] and self.f_mono.measure(lines[0] + "...") > maxw:
-                lines[0] = lines[0][:-1]
-            lines[0] += "..."
+        if len(lines) > 3:
+            lines = lines[:3]
+            lines[2] += "..."
+        for i, ln in enumerate(lines):
+            if self.f_mono.measure(ln) > maxw:
+                while ln and self.f_mono.measure(ln + "...") > maxw:
+                    ln = ln[:-1]
+                lines[i] = ln + "..."
         w = max(self.f_mono.measure(l) for l in lines) + 16
         h = 13 * len(lines) + 6
         left = max(12, cx - SCENE_X - 42 - w) if on_left else min(SCENE_W - w - 12, cx - SCENE_X + 42)
@@ -2018,9 +2430,19 @@ class Pet:
         self.stack()
 
     # ---------- linha de status + uso ----------
+    def login_hint(self):
+        """Aviso quando falta login na CLI (vazio se o Claude esta logado)."""
+        if self.claude_on:
+            return ""
+        if self.codex_on:
+            return "Claude sem login: rode `claude` na CLI"
+        return "Faça login na CLI: rode `claude` ou `codex`"
+
     def usage_segments(self):
         now = datetime.now(timezone.utc)
         segs = []
+        if not self.claude_on:
+            return segs
         w5 = cb.window_of(self.data, "five_hour")
         w7 = cb.window_of(self.data, "seven_day")
         if w5:
@@ -2066,10 +2488,10 @@ class Pet:
         w = self.w
         rows, head, weeks = self.panel_rows()
         blocks = []
-        if rows:
+        if rows and self.claude_on:
             r = rows[0]
             blocks.append(("Sessão (5h)", r[1], r[2], r[3]))
-        if weeks:
+        if weeks and self.claude_on:
             r = weeks[0]
             blocks.append(("Semana (7d)", r[1], r[2], r[3]))
         bx = W - 22  # botao de minimizar para a bandeja
@@ -2088,6 +2510,8 @@ class Pet:
             xr = xl - 16
         x0 = self.sx + self.scw + 14
         limit = xr - 4  # texto do meio vai ate o primeiro bloco de uso
+        if self.joke_line:
+            return self.draw_bar_joke(x0, limit)
         # linha 1: projeto (ou fichas das sessoes) + estado
         y1 = 19
         sessions = w.get("sessions") or []
@@ -2129,15 +2553,50 @@ class Pet:
         y2 = 40
         action = w.get("action") or ""
         text = action or self.quip
-        if text:
+        hint = self.login_hint()
+        jl = self.joke_line
+        if jl:  # piada: nome de quem fala na cor dele + texto
+            who, col = ("Claude:", ORANGE) if jl[0] == "claude" else ("Codex:", CX_BLUE)
+            tid = c.create_text(x0 + 16, y2, text=who, anchor="w", fill=col, font=self.f_mono, tags="status")
+            xx = c.bbox(tid)[2] + 6
+            c.create_text(xx, y2, text=self.fit(jl[1], self.f_mono, limit - xx - task_w), anchor="w", fill=FG, font=self.f_mono, tags="status")
+        elif hint:
+            c.create_text(x0 + 16, y2, text=self.fit(hint, self.f_mono, limit - x0 - 16 - task_w), anchor="w", fill="#f0b35c", font=self.f_mono, tags="status")
+        elif text:
             c.create_text(x0 + 16, y2, text=self.fit(text, self.f_mono, limit - x0 - 16 - task_w), anchor="w", fill=FG2, font=self.f_mono, tags="status")
         else:
             src = self.source_text()
             c.create_text(x0 + 16, y2, text=self.fit(src, self.f_small, limit - x0 - 16 - task_w), anchor="w", fill=FG3, font=self.f_small, tags="status")
 
+    def draw_bar_joke(self, x0, limit):
+        """Piada na barra: usa as duas linhas do meio. Nome de quem fala na cor dele, texto quebrado em ate 2 linhas."""
+        c = self.c
+        who, text = self.joke_line
+        name, col = ("Claude:", ORANGE) if who == "claude" else ("Codex:", CX_BLUE)
+        y1, y2 = 19, 40
+        tid = c.create_text(x0, y1, text=name, anchor="w", fill=col, font=self.f_mono, tags="status")
+        xs = c.bbox(tid)[2] + 6
+        words, lines, cur, avail = text.split(), [], "", limit - xs
+        for wd in words:
+            cand = (cur + " " + wd).strip()
+            if self.f_mono.measure(cand) <= avail or not cur:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur, avail = wd, limit - x0
+        lines.append(cur)
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
+        for i, ln in enumerate(lines[:2]):
+            if i == 0:
+                c.create_text(xs, y1, text=self.fit(ln, self.f_mono, limit - xs), anchor="w", fill=FG, font=self.f_mono, tags="status")
+            else:
+                c.create_text(x0, y2, text=self.fit(ln, self.f_mono, limit - x0), anchor="w", fill=FG, font=self.f_mono, tags="status")
+
     def draw_status(self, label=None):
         if self.mode == "bar":
-            return self.draw_bar_info(label)
+            self.draw_bar_info(label)
+            return self.draw_codex()
         c = self.c
         c.delete("status")
         y = self.status_y + 9
@@ -2162,15 +2621,21 @@ class Pet:
             c.create_rectangle(x0, y + 7, x0 + (x - x0) * min(pct, 100) / 100.0, y + 9, fill=self.seg_color(pct), width=0, tags="status")
             x = x0 - 8
         lab = label if label is not None else LABELS.get(self.state, "")
+        hint = self.login_hint()
+        if hint:
+            lab = hint
         maxw = x - 6 - x_label
         while lab and self.f_status.measure(lab) > maxw:
             lab = lab[:-1]
-        c.create_text(x_label, y, text=lab, anchor="w", fill=FG2, font=self.f_status, tags="status")
+        c.create_text(x_label, y, text=lab, anchor="w", fill="#f0b35c" if hint else FG2, font=self.f_status, tags="status")
+        self.draw_codex()
 
     # ---------- painel de uso expandido ----------
     def panel_rows(self):
         now = datetime.now(timezone.utc)
         rows = []
+        if not self.claude_on:
+            return rows, "Limites semanais", []
         w5 = cb.window_of(self.data, "five_hour")
         if w5:
             pct, rst = w5[0] / 100.0, w5[1]
@@ -2203,7 +2668,7 @@ class Pet:
     def draw_panel(self):
         c = self.c
         rows, head, weeks = self.panel_rows()
-        y = self.status_y + 30
+        y = self.status_y + 30 + self.cx_height()
         ox = (self.win_w - CARD_W) if self.mode == "bar" else 0  # na barra o painel fica sob o uso, a direita
         c.create_line(PAD + ox, y - 4, CARD_W - PAD + ox, y - 4, fill="#3a3530", tags="card")
 
@@ -2277,13 +2742,20 @@ class Pet:
         threading.Thread(target=self.work_usage, args=(force,), daemon=True).start()
 
     def work_usage(self, force):
+        self.claude_on_new = claude_logged_in()
+        self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
+        if self.codex_on_new:
+            try:
+                self.codex, self.cx_read_at = cx_read(), time.time()
+            except Exception:  # noqa: BLE001
+                pass
         try:
-            self.local = cb.local_estimate(int(self.cfg["limit"]))
+            self.local = cb.local_estimate(int(self.cfg["limit"])) if self.claude_on_new else None
             self.err = ""
         except Exception as ex:  # noqa: BLE001
             self.err = str(ex)
         now = time.time()
-        if now >= self.api_backoff and now - self.last_api >= (30 if force else USAGE_POLL):
+        if self.claude_on_new and now >= self.api_backoff and now - self.last_api >= (30 if force else USAGE_POLL):
             self.last_api = now
             try:
                 data, status, plan = cb.fetch_api()
@@ -2307,9 +2779,321 @@ class Pet:
 
     def after_usage(self):
         self.save()
+        if (self.claude_on_new, self.codex_on_new) != (self.claude_on, self.codex_on):
+            self.claude_on, self.codex_on = self.claude_on_new, self.codex_on_new
+            self.relayout()  # login/logout detectado: mostra/esconde as linhas
+            return
         self.draw_status()
         if self.cfg["expanded"]:
             self.draw_card()
+
+    def relayout(self):
+        """Recalcula altura (linha do Codex entra/sai) e redesenha."""
+        self.joke_abort()
+        for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
+            self.remove_helper(hid)
+        self.helper_slots, self.helper_zone, self.helper_sig = {}, 0, None
+        self.bd_stop()
+        self.set_layout()
+        self.cancel_walk()
+        self.height = self.base_h
+        r = self.root
+        self.c.configure(width=self.win_w, height=self.height)
+        r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, r.winfo_x(), r.winfo_y()))
+        self.c.delete("all")
+        self._line2 = None
+        self.draw_backdrop()
+        self.show_state(self.state)
+        self.draw_card()
+        self.draw_bubble()
+        self.buddy_sync()
+
+    def toggle_codex(self):
+        self.cfg["codex"] = self.cx_var.get()
+        self.codex_on = bool(self.cfg["codex"]) and codex_logged_in()
+        if self.codex_on and not self.codex:
+            try:
+                self.codex = cx_read()
+            except Exception:  # noqa: BLE001
+                pass
+        self.save()
+        self.relayout()
+
+    # ---------- Codex: linha azul embaixo da do Claude ----------
+    # ---------- parceiro do Codex dentro da cena (mesmo mascote, preto de olhos azuis) ----------
+    def cx_zone(self):
+        """Espaco extra na cena (so na barra) para o parceiro do Codex ao lado do mascote."""
+        return round(72 * self.bar_scale()) if (self.codex_on and self.mode == "bar") else 0
+
+    def bar_scale(self):
+        """Fator de ampliacao da cena na barra: 1 sem Codex; com Codex, altura total das duas linhas."""
+        if not (self.codex_on and self.mode == "bar"):
+            return 1.0
+        return (BAR_H - 8 + CX_H_BAR) / (BAR_H - 8)
+
+    def bd_visible(self):
+        return bool(self.codex_on and not (self.mode != "bar" and self.cfg["compact"]))
+
+    def bd_geom(self):
+        if self.mode == "bar":
+            return self.sx + self.carea_w + 4, self.cw
+        w = self.cw * 0.55
+        return self.sx + self.scw - w - 6, w
+
+    def bsprite(self, name):
+        s = self.bsprites.get(name)
+        if s is None:
+            path = ASSETS / (name + ".svg")
+            if not path.exists():
+                name, path = "idle", ASSETS / "idle.svg"
+            s = self.bsprites[name] = Sprite(path, CX_RECOLOR)
+        return s
+
+    def bd_stop(self):
+        if self.bd_job:
+            try:
+                self.root.after_cancel(self.bd_job)
+            except tk.TclError:
+                pass
+            self.bd_job = None
+        if self.bd_ms:
+            self.bd_ms.stop()
+            self.bd_ms = None
+
+    def bd_show(self, name):
+        self.bd_stop()
+        if not self.bd_visible():
+            return
+        self.bd_name = name
+        spr = self.bsprite(name)
+        x, w = self.bd_geom()
+        bottom = self.cy0 + self.ctop + self.cw * spr.vh / spr.vw  # pes na mesma linha do chao do Claude
+        top = bottom - w * spr.vh / spr.vw
+        self.bd_geo = (x, top, w / spr.vw, spr)
+        self.bd_ms = MiniSprite(self, spr, "bdsp")
+        self.bd_ms.build(x, top, w, layer="buddy", flip=True)  # olha para o Claude (a esquerda)
+        self.stack()
+        if name in BD_IDLE:
+            self.bd_job = self.root.after(int(spr.duration * 1000 * random.choice((1, 2))), self.bd_next_idle)
+
+    def bd_next_idle(self):
+        self.bd_job = None
+        if not self.bd_lock and self.bd_want == "idle":
+            self.bd_show(random.choice([n for n in BD_IDLE if n != self.bd_name]))
+
+    def bd_pick(self):
+        return {"writing": "writing", "asleep": "asleep"}.get(self.bd_want) or random.choice(BD_IDLE)
+
+    def bd_desired(self):
+        if self.cx_working():
+            return "writing"
+        m = (self.codex or {}).get("mtime")
+        return "idle" if (m and time.time() - m < 600) else "asleep"
+
+    def bd_transient(self, name):
+        """Toca uma animacao curta (ex.: pronto, oi) e volta ao estado normal."""
+        if not self.bd_visible():
+            return
+        self.bd_lock = True
+        self.bd_show(name)
+        dur = self.bsprite(name).duration
+
+        def back():
+            self.bd_lock = False
+            self.bd_show(self.bd_pick())
+
+        self.root.after(int(dur * 1000) + 150, back)
+
+    def bd_update(self):
+        if not self.bd_visible():
+            if self.bd_ms:
+                self.bd_stop()
+            return
+        if self.bd_lock:
+            return
+        want = self.bd_desired()
+        if want == self.bd_want and self.bd_ms:
+            return
+        prev, self.bd_want = self.bd_want, want
+        if prev == "writing" and want != "writing":
+            self.bd_transient("done")  # Codex terminou: comemora e o Claude reage
+            self.react("Codex terminou!")
+        else:
+            self.bd_show(self.bd_pick())
+
+    def buddy_sync(self):
+        self.bd_stop()
+        self.bd_lock, self.bd_want = False, None
+        self.bd_update()
+
+    def react(self, text):
+        """Claude acena e fala algo (sem atrapalhar quando esta trabalhando ou andando)."""
+        if self.state not in ("idle", "asleep") or self.walk_job or self.quip:
+            return
+        dur = self.sprite("greeting").duration
+        self.show("greeting")
+        self.quip = text
+        self.draw_bubble()
+        self.root.after(int(dur * 1000) + 200, self.after_poke)
+
+    def meet(self):
+        """Claude anda ate o parceiro e os dois se cumprimentam."""
+        if (self.state != "idle" or self.walk_job or self.quip or self.cx_working() or self.joke_on
+                or not self.bd_visible() or self.bd_lock):
+            return
+        self.quip = "..."
+        self.walk_to(MAX_X)
+        ms = abs(MAX_X - self.x) / WALK_SPEED * 1000
+        self.root.after(int(ms) + 300, self.meet_hi)
+
+    def meet_hi(self):
+        if self.state != "idle" or self.x != MAX_X:
+            self.quip = ""
+            return
+        self.quip = random.choice(MEET_QUIPS)
+        self.show("greeting")
+        self.draw_bubble()
+        self.bd_transient("greeting")
+        dur = self.sprite("greeting").duration
+
+        def end():
+            self.quip = ""
+            self.draw_bubble()
+            if self.state in ("idle", "asleep") and not self.walk_job:
+                self.show_state(self.state)
+            self.last_walk = time.time()
+
+        self.root.after(int(dur * 1000) + 200, end)
+
+    def cx_height(self):
+        if not self.codex_on:
+            return 0
+        return CX_H_BAR if self.mode == "bar" else CX_H_CARD
+
+    def cx_y0(self):
+        if self.mode == "bar":
+            return BAR_H
+        return 36 if self.cfg["compact"] else BASE_H
+
+    def cx_working(self):
+        m = (self.codex or {}).get("mtime")
+        return bool(m and time.time() - m < 30)
+
+    def codex_view(self):
+        cx = self.codex or {}
+        now_t = time.time()
+        nowdt = datetime.now(timezone.utc)
+        blocks = []
+        for key in ("p", "s"):
+            w = cx.get(key)
+            if not w:
+                continue
+            mins = w["minutes"]
+            weekly = mins >= 1440
+            short = ("%dd" % round(mins / 1440)) if weekly else ("%dh" % round(mins / 60))
+            title = ("Semana (%s)" if weekly else "Sessão (%s)") % short
+            live = bool(w["resets"] and w["resets"] > now_t)
+            pct = min(w["pct"], 100.0) if live else 0.0
+            if live:
+                rst = cb.round_min(datetime.fromtimestamp(w["resets"], timezone.utc))
+                sub = cb.reset_text(rst, nowdt, "Reinicia" if weekly else "Redefine", force_day=weekly)
+                dur = self.short_dur(cb.fmt_dur(rst - nowdt))
+            else:
+                sub, dur = "Sem janela ativa", ""
+            blocks.append(dict(short=short, title=title, sub=sub, pct=pct / 100.0, right="%.0f%% usado" % pct, dur=dur))
+        if not blocks:
+            blocks = [dict(short="5h", title="Sessão (5h)", sub="sem dados do Codex ainda", pct=0.0, right="--", dur=""),
+                      dict(short="7d", title="Semana (7d)", sub="", pct=0.0, right="--", dur="")]
+        m = cx.get("mtime")
+        info = ("último uso · " + datetime.fromtimestamp(m).strftime("%d/%m %H:%M")) if m else "logado · sem sessões ainda"
+        return blocks, self.cx_working(), info
+
+    def draw_codex(self):
+        c = self.c
+        c.delete("cx")
+        if not self.codex_on:
+            return
+        W, y0, h = self.win_w, self.cx_y0(), self.cx_height()
+        blocks, working, info = self.codex_view()
+        c.create_line(self.sx + self.scw + 8 if self.mode == "bar" else 10, y0, W - 10, y0, fill="#34302b", tags="cx")
+        lab = "Trabalhando" if working else "Parado"
+        if self.mode == "bar":
+            xr = W - 30
+            for b in reversed(blocks):
+                xl = xr - BLOCK_W
+                c.create_text(xl, y0 + 5, text=b["title"], anchor="nw", fill=FG2, font=self.f_small, tags="cx")
+                c.create_text(xr, y0 + 4, text=b["right"], anchor="ne", fill=CX_HI if b["pct"] >= 0.7 else "#d9d3ca", font=self.f_b, tags="cx")
+                c.create_rectangle(xl, y0 + 25, xr, y0 + 32, fill=CX_TRACK, width=0, tags="cx")
+                if b["pct"]:
+                    c.create_rectangle(xl, y0 + 25, xl + (xr - xl) * min(b["pct"], 1), y0 + 32, fill=CX_BLUE, width=0, tags="cx")
+                c.create_text(xl, y0 + 37, text=self.fit(b["sub"], self.f_small, BLOCK_W), anchor="nw", fill=FG3, font=self.f_small, tags="cx")
+                xr = xl - 16
+            x0 = self.sx + self.scw + 14
+            limit = xr - 4
+            y1 = y0 + 17
+            c.create_oval(x0, y1 - 4, x0 + 9, y1 + 5, outline=CX_BLUE, fill=CX_BLUE if working else "", tags="cx")
+            tid = c.create_text(x0 + 16, y1, text="Codex", anchor="w", fill=CX_HI, font=self.f_b, tags="cx")
+            x = c.bbox(tid)[2] + 8
+            c.create_text(x, y1, text=self.fit("· " + lab, self.f_status, limit - x), anchor="w", fill=FG, font=self.f_status, tags="cx")
+            c.create_text(x0 + 16, y0 + 38, text=self.fit(info, self.f_small, limit - x0 - 16), anchor="w", fill=FG3, font=self.f_small, tags="cx")
+        else:
+            yc = y0 + h // 2
+            c.create_oval(PAD + 2, yc - 4, PAD + 11, yc + 5, outline=CX_BLUE, fill=CX_BLUE if working else "", tags="cx")
+            tid = c.create_text(PAD + 19, yc, text="Codex", anchor="w", fill=CX_HI, font=self.f_b, tags="cx")
+            x_label = c.bbox(tid)[2] + 7
+            x = CARD_W - PAD - 2
+            for b in reversed(blocks):
+                parts = [(b["short"], self.f_use, FG3), (" " + b["right"].replace(" usado", ""), self.f_useb, "#d9d3ca"),
+                         ((" " + b["dur"]) if b["dur"] else "", self.f_use, FG3)]
+                x0 = x - sum(f.measure(t) for t, f, _ in parts)
+                xx = x0
+                for t, f, col in parts:
+                    if t:
+                        c.create_text(xx, yc - 2, text=t, anchor="w", fill=col, font=f, tags="cx")
+                    xx += f.measure(t)
+                c.create_rectangle(x0, yc + 7, x, yc + 9, fill=CX_TRACK, width=0, tags="cx")
+                c.create_rectangle(x0, yc + 7, x0 + (x - x0) * b["pct"], yc + 9, fill=CX_BLUE, width=0, tags="cx")
+                x = x0 - 8
+            c.create_text(x_label, yc, text=self.fit(lab, self.f_status, x - 6 - x_label), anchor="w", fill=FG2, font=self.f_status, tags="cx")
+
+    def cx_refresh_async(self):
+        if self.cx_busy or not self.codex_on:
+            return
+        self.cx_busy = True
+
+        def work():
+            try:
+                self.codex, self.cx_read_at = cx_read(), time.time()
+            except Exception:  # noqa: BLE001
+                pass
+            self.cx_busy = False
+            try:
+                self.root.after(0, self.draw_codex)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def tick_cx(self):
+        self.cx_t += 1
+        try:
+            if self.codex_on:
+                p = (self.codex or {}).get("path")
+                if p and self.cx_t % 4 == 0:
+                    was = self.cx_working()
+                    try:
+                        self.codex["mtime"] = os.stat(p).st_mtime
+                    except OSError:
+                        pass
+                    if was != self.cx_working():
+                        self.draw_codex()
+                if self.cx_t % 20 == 0 or (self.cx_working() and time.time() - self.cx_read_at > 15):
+                    self.cx_refresh_async()
+                if self.cx_t % 4 == 0 or self.bd_ms is None:
+                    self.bd_update()
+        except (tk.TclError, AttributeError, TypeError):
+            pass
+        self.root.after(450, self.tick_cx)
 
     def poll(self):
         def work():
@@ -2346,7 +3130,7 @@ class Pet:
 
     # ---------- timers ----------
     def tick_1s(self):
-        if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action")
+        if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action") and not self.joke_on
                 and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"]):
             to = round(MIN_X + random.random() * (MAX_X - MIN_X))
             if abs(to - self.x) < 45:
@@ -2355,10 +3139,12 @@ class Pet:
         self.root.after(1000, self.tick_1s)
 
     def tick_gag(self):
-        if (self.cfg["gags"] and self.state == "idle" and not self.walk_job and not self.quip
+        if (self.cfg["gags"] and self.state == "idle" and not self.walk_job and not self.quip and not self.joke_on
                 and not self.w.get("action") and not self.cfg["compact"]):
-            if random.random() < 0.35:
-                self.play_gag()
+            if self.bd_visible() and random.random() < 0.3:
+                self.meet()
+            elif random.random() < 0.35:
+                self.play_gag(manual=False)
             elif random.random() < 0.25:
                 self.quip = random.choice(QUIPS)
                 self.draw_bubble()
