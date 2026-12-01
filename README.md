@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
