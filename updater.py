@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-REPO = "Math-benites/cclaude"
+REPO = "Math-benites/petai"
 BRANCH = "main"
 RAW = "https://raw.githubusercontent.com/%s/%s/" % (REPO, BRANCH)
 ZIP = "https://codeload.github.com/%s/zip/refs/heads/%s" % (REPO, BRANCH)

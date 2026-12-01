@@ -1,6 +1,8 @@
-# cclaude
+<p align="center"><img src="docs/logo.png" width="160" alt="PETAI"></p>
 
-Barra de consumo para **Claude Code** e **Codex** no Windows, sempre no topo, com um mascote pixel que reage ao que está acontecendo.
+<h1 align="center">PETAI</h1>
+
+<p align="center">Barra de consumo para <b>Claude Code</b> e <b>Codex</b> no Windows, sempre no topo, com um mascote pixel que reage ao que está acontecendo.</p>
 
 > Projeto não oficial, sem afiliação com a Anthropic nem com a OpenAI.
 
@@ -66,7 +68,7 @@ Sem instalar: **`Abrir.cmd`** (ou `pythonw claudepet.pyw`; `pythonw claudebar.py
 
 Verifica o repositório 20 s depois de abrir e a cada 6 h. Se houver versão maior, baixa, valida e reinicia no mesmo lugar. Menu: ligar/desligar, "Verificar agora" e "Reverter última atualização".
 
-Segurança ([`updater.py`](updater.py)): só aceita `Math-benites/cclaude` e hosts do GitHub; cada arquivo precisa bater com o `MANIFEST.sha256`; só instala `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` e `VERSION`; a sintaxe é checada antes; qualquer falha deixa tudo como estava; pasta com `.git` nunca é atualizada. A autenticidade vem do HTTPS do GitHub e da conta dona do repositório; se isso não serve, desligue as atualizações.
+Segurança ([`updater.py`](updater.py)): só aceita `Math-benites/petai` e hosts do GitHub; cada arquivo precisa bater com o `MANIFEST.sha256`; só instala `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` e `VERSION`; a sintaxe é checada antes; qualquer falha deixa tudo como estava; pasta com `.git` nunca é atualizada. A autenticidade vem do HTTPS do GitHub e da conta dona do repositório; se isso não serve, desligue as atualizações.
 
 **Publicar versão (mantenedor):** edite `VERSION`, rode `python tools/make_manifest.py`, commit e push.
 

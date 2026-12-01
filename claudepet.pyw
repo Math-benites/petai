@@ -872,6 +872,7 @@ class Pet:
         self.wx_live, self.wx_preview = "clear", None
         self.fx_parts, self.star_base, self.fxs, self.fx_sky = [], {}, (1.0, 1.0), ["#20253f"] * 4
         self._cloud_off, self._star_t, self._border_col, self.border_until = 0.0, 0.0, None, 0.0
+        self._cloud_base = {}
         self.booting, self.boot_t0 = False, 0.0
         self.hidden = False
         self.bar_f = 1.0
@@ -1602,7 +1603,9 @@ class Pet:
         x1 = round((x + w) * self.K)
         y0 = round((y - VIEW_TOP) * self.SYs)
         y1 = round((y + h - VIEW_TOP) * self.SYs)
-        x0, x1 = max(0, x0), min(SCENE_W, x1)
+        cloud = extra == "cloud"  # nuvens derivam: guarda uma margem extra e corta na cena a cada deslocamento (cloud_apply)
+        m = (40 + int(SCENE_W * 0.1)) if cloud else 0
+        x0, x1 = max(-m, x0), min(SCENE_W + m, x1)
         y0, y1 = max(0, y0), min(SCENE_H, y1)
         if x1 <= x0:
             x1 = x0 + 1 if x0 < SCENE_W else x0
@@ -1619,8 +1622,10 @@ class Pet:
         for a, b in zip(cuts, cuts[1:]):
             mid = (a + b) / 2
             col = mix(fill, "#12100e", 0.74) if any(z0 <= mid < z1 for z0, z1 in self.dim_zones) else fill
-            self.c.create_rectangle(SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1, fill=col, width=0,
-                                    tags=("bg", extra) if extra else "bg")
+            iid = self.c.create_rectangle(SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1, fill=col, width=0,
+                                          tags=("bg", extra) if extra else "bg")
+            if cloud:
+                self._cloud_base[iid] = (SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1)
 
     def orb(self, cx, cy, r, fill):
         dy = -r
@@ -1629,9 +1634,22 @@ class Pet:
             self.R(cx - w, cy + dy, w * 2, 3, fill)
             dy += 3
 
+    def cloud_apply(self, off):
+        """Posiciona as nuvens (base + deslocamento) recortadas nos limites da cena: nada sai da borda."""
+        c = self.c
+        left, right = self.sx, self.sx + self.scw
+        for iid, (x0, y0, x1, y1) in self._cloud_base.items():
+            a, b = max(x0 + off, left), min(x1 + off, right)
+            if b <= a:
+                c.itemconfigure(iid, state="hidden")
+            else:
+                c.coords(iid, a, y0, b, y1)
+                c.itemconfigure(iid, state="normal")
+
     def draw_backdrop(self):
         c = self.c
         c.delete("bg")
+        self._cloud_base = {}
         now = datetime.now()
         h = self.hour_override if self.hour_override is not None else now.hour + now.minute / 60.0 + now.second / 3600.0
         LW = self.lane_w
@@ -1694,6 +1712,7 @@ class Pet:
                     self.R(cx + 4 * s, cy, 42 * s, 6, cc, "cloud")
                     self.R(cx, cy + 6, 54 * s, 6, cc, "cloud")
                     self.R(cx + 8 * s, cy + 12, 36 * s, 3, cc, "cloud")
+            self.cloud_apply(self._cloud_off)
         far = mix(sky[3], p["hill"][0], 0.55)
         near = mix(p["hill"][0], "#000000", 0.18)
 
@@ -1978,7 +1997,7 @@ class Pet:
         if self.cfg.get("fx", True):
             off = (-12 + 34 * (0.5 - 0.5 * math.cos(2 * math.pi * now / 130.0))) * sxs
             if abs(off - self._cloud_off) >= 0.5:
-                c.move("cloud", off - self._cloud_off, 0)
+                self.cloud_apply(off)
                 self._cloud_off = off
         # borda: brilho ao terminar / pulso quando precisa de voce
         target = ORANGE
