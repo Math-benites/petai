@@ -52,6 +52,7 @@ S = {
     "cx.working": "Работает", "cx.idle": "Простаивает", "cx.nodata": "данных Codex пока нет",
     "cx.lastuse": "посл. запуск · %s", "cx.nosessions": "вошёл · сессий пока нет",
     "cx.session": "Сессия (%s)", "cx.week": "Неделя (%s)", "cx.week_reset": "Сброс",
+    "q.codex_done": "Codex закончил!",
     "hint.none": "Войди через CLI: запусти `claude` или `codex`",
     "hint.claude": "Claude не авторизован: запусти `claude` в CLI",
     "bar.quit": "Выход", "bar.refresh": "Обновить сейчас", "bar.toggle": "Полная / компактная панель",

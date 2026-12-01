@@ -10,6 +10,8 @@
 
 ## Prévia
 
+![PETAI](docs/img/pt/preview.gif)
+
 ![Modo cartão do PETAI: Claude e Codex conversando](docs/img/pt/card.png)
 
 ![Modo barra do PETAI com Claude e Codex trabalhando](docs/img/pt/bar.png)

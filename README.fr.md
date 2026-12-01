@@ -10,6 +10,8 @@
 
 ## Aperçu
 
+![PETAI](docs/img/fr/preview.gif)
+
 ![PETAI en mode carte : Claude et Codex en pleine discussion](docs/img/fr/card.png)
 
 ![PETAI en mode barre avec Claude et Codex au travail](docs/img/fr/bar.png)

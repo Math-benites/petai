@@ -10,6 +10,8 @@
 
 ## プレビュー
 
+![PETAI](docs/img/ja/preview.gif)
+
 ![PETAI カードモード: Claude と Codex のおしゃべり](docs/img/ja/card.png)
 
 ![Claude と Codex が作業中の PETAI バーモード](docs/img/ja/bar.png)

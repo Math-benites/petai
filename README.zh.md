@@ -10,6 +10,8 @@
 
 ## 预览
 
+![PETAI](docs/img/zh/preview.gif)
+
 ![PETAI 卡片模式:Claude 和 Codex 在聊天](docs/img/zh/card.png)
 
 ![PETAI 条形模式,Claude 和 Codex 正在工作](docs/img/zh/bar.png)

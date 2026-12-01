@@ -52,6 +52,7 @@ S = {
     "cx.working": "Arbeitet", "cx.idle": "Untätig", "cx.nodata": "noch keine Codex-Daten",
     "cx.lastuse": "zuletzt genutzt · %s", "cx.nosessions": "angemeldet · noch keine Sitzungen",
     "cx.session": "Sitzung (%s)", "cx.week": "Woche (%s)", "cx.week_reset": "Reset",
+    "q.codex_done": "Codex ist fertig!",
     "hint.none": "Melde dich in der CLI an: führe `claude` oder `codex` aus",
     "hint.claude": "Claude nicht angemeldet: führe `claude` in der CLI aus",
     "bar.quit": "Beenden", "bar.refresh": "Jetzt aktualisieren", "bar.toggle": "Volles / kompaktes Panel",

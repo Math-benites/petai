@@ -65,6 +65,7 @@ S = {
     "cx.lastuse": "last use · %s", "cx.nosessions": "signed in · no sessions yet",
     "cx.session": "Session (%s)", "cx.week": "Week (%s)", "cx.week_reset": "Resets",
     # --- login hints ---
+    "q.codex_done": "Codex finished!",
     "hint.none": "Sign in via the CLI: run `claude` or `codex`",
     "hint.claude": "Claude not signed in: run `claude` in the CLI",
     # --- claudebar.py (usage bar without mascot) ---

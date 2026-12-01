@@ -52,6 +52,7 @@ S = {
     "cx.working": "作業中", "cx.idle": "待機中", "cx.nodata": "Codexのデータはまだありません",
     "cx.lastuse": "最終使用 · %s", "cx.nosessions": "ログイン済み · セッションなし",
     "cx.session": "セッション (%s)", "cx.week": "週間 (%s)", "cx.week_reset": "リセット",
+    "q.codex_done": "Codexが終わった！",
     "hint.none": "CLIでログインしてください: `claude` または `codex` を実行",
     "hint.claude": "Claudeが未ログイン: CLIで `claude` を実行",
     "bar.quit": "終了", "bar.refresh": "今すぐ更新", "bar.toggle": "フル / コンパクトパネル",

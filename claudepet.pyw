@@ -2852,7 +2852,7 @@ class Pet:
         prev, self.bd_want = self.bd_want, want
         if prev == "writing" and want != "writing":
             self.bd_transient("done")  # Codex terminou: comemora e o Claude reage
-            self.react("Codex terminou!")
+            self.react(tr("q.codex_done"))
         else:
             self.bd_show(self.bd_pick())
 

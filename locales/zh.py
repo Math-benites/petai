@@ -52,6 +52,7 @@ S = {
     "cx.working": "工作中", "cx.idle": "空闲", "cx.nodata": "暂无 Codex 数据",
     "cx.lastuse": "上次使用 · %s", "cx.nosessions": "已登录 · 暂无会话",
     "cx.session": "会话 (%s)", "cx.week": "本周 (%s)", "cx.week_reset": "重置于",
+    "q.codex_done": "Codex 完成了！",
     "hint.none": "请通过 CLI 登录:运行 `claude` 或 `codex`",
     "hint.claude": "Claude 未登录:请在 CLI 中运行 `claude`",
     "bar.quit": "退出", "bar.refresh": "立即刷新", "bar.toggle": "完整 / 紧凑面板",
