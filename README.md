@@ -63,6 +63,8 @@ automáticas no menu.
 
 ## Como rodar (sem instalar)
 
+Dê dois cliques em **`Abrir.cmd`** (abre o mascote; sem Python, avisa para rodar o `Instalar.cmd`). Ou pela linha de comando:
+
 Requer Windows e Python 3 com tkinter (instalador padrão do python.org já inclui).
 
 ```powershell
@@ -112,7 +114,7 @@ distribuído como código Python, sem `.exe`. Se precisar de um binário, o cami
 
 ## Licenças
 
-- **Código** (`claudebar.py`, `claudepet.pyw`, `ClaudeBar.cs`): MIT, ver [`LICENSE`](LICENSE).
+- **Código** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`): MIT, ver [`LICENSE`](LICENSE).
 - A lógica do cenário e das animações foi adaptada de
   [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
 - **Arte do mascote** (`pet-assets/*.svg`): **não** está sob a licença MIT. O personagem pertence à Anthropic e
