@@ -14,7 +14,28 @@ Barra de consumo do **Claude Code** para Windows, sempre no topo, com um mascote
 
 > Projeto não oficial, sem afiliação com a Anthropic.
 
-## Como rodar
+## Instalação (assistente)
+
+Dê dois cliques em **`Instalar.cmd`** (ou em `setup.pyw`). O assistente, em português, pergunta a pasta, os atalhos
+(Menu Iniciar / Área de Trabalho), se deve **iniciar com o Windows** (recomendado) e a aparência (barra ou cartão),
+copia os arquivos e abre o programa. Instala só para o seu usuário, sem administrador:
+
+- arquivos em `%LOCALAPPDATA%\Programs\ClaudePet`;
+- atalhos no Menu Iniciar; inicialização em `HKCU\...\Run`;
+- entrada em **Configurações > Aplicativos instalados** para desinstalar (ou `setup.pyw --uninstall`).
+
+Instalação silenciosa, para a TI ou scripts:
+
+```powershell
+pythonw setup.pyw --silent --no-launch                  # padrão: inicia com o Windows
+pythonw setup.pyw --silent --no-autostart --desktop --mode card
+pythonw setup.pyw --uninstall --silent --purge          # remove também as configurações
+```
+
+Requer Windows 10/11 e Python 3 com tkinter (instalador do python.org). Como o instalador é um script Python (sem `.exe`
+próprio), ele não aciona o bloqueio de antivírus a executáveis desconhecidos.
+
+## Como rodar (sem instalar)
 
 Requer Windows e Python 3 com tkinter (instalador padrão do python.org já inclui).
 
