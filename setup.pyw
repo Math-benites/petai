@@ -4,7 +4,7 @@ Duplo clique:        instala (assistente passo a passo)
 setup.pyw --uninstall   desinstala (tambem aparece em "Aplicativos instalados")
 
 Instalacao silenciosa (para TI / scripts):
-  pythonw setup.pyw --silent [--dir CAMINHO] [--autostart|--no-autostart] [--no-startmenu] [--desktop]
+  pythonw setup.pyw --silent [--dir CAMINHO] [--autostart|--no-autostart] [--no-startmenu] [--no-desktop]
                     [--mode bar|card] [--no-weather] [--no-launch]
   pythonw setup.pyw --uninstall --silent [--purge]
 
@@ -271,7 +271,7 @@ class Wizard:
             st.configure(s, background="white")
         self.dir = tk.StringVar(value=str(installed_dir() or default_dir()))
         self.v_start = tk.BooleanVar(value=True)
-        self.v_desktop = tk.BooleanVar(value=False)
+        self.v_desktop = tk.BooleanVar(value=True)
         self.v_auto = tk.BooleanVar(value=True)
         self.v_launch = tk.BooleanVar(value=True)
         self.v_weather = tk.BooleanVar(value=True)
@@ -442,7 +442,8 @@ def main():
     ap.add_argument("--autostart", dest="autostart", action="store_true", default=True)
     ap.add_argument("--no-autostart", dest="autostart", action="store_false")
     ap.add_argument("--no-startmenu", dest="startmenu", action="store_false", default=True)
-    ap.add_argument("--desktop", action="store_true")
+    ap.add_argument("--desktop", dest="desktop", action="store_true", default=True, help=argparse.SUPPRESS)  # compat: agora e o padrao
+    ap.add_argument("--no-desktop", dest="desktop", action="store_false")
     ap.add_argument("--mode", choices=["bar", "card"], default="bar")
     ap.add_argument("--no-weather", dest="weather", action="store_false", default=True)
     ap.add_argument("--no-launch", dest="launch", action="store_false", default=True)

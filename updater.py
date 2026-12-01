@@ -52,8 +52,11 @@ def local_version(app_dir):
         return "0.0.0"
 
 
-def _open(url, hosts, ua):
-    req = urllib.request.Request(url, headers={"User-Agent": ua})
+def _open(url, hosts, ua, accept=None):
+    headers = {"User-Agent": ua}
+    if accept:
+        headers["Accept"] = accept
+    req = urllib.request.Request(url, headers=headers)
     r = urllib.request.urlopen(req, timeout=15)
     host = urlparse(r.geturl()).hostname or ""
     if hosts is not None and host not in hosts:
@@ -62,15 +65,28 @@ def _open(url, hosts, ua):
     return r
 
 
-def _read_capped(url, cap, hosts, ua):
-    with _open(url, hosts, ua) as r:
+def _read_capped(url, cap, hosts, ua, accept=None):
+    with _open(url, hosts, ua, accept) as r:
         data = r.read(cap + 1)
     if len(data) > cap:
         raise UpdateError("download maior que o limite permitido")
     return data
 
 
+API = "https://api.github.com/repos/%s" % REPO
+
+
 def fetch_remote_version(raw=RAW, hosts=ALLOWED_HOSTS, ua="ClaudePet"):
+    """VERSION remoto. raw.githubusercontent.com fica ate 5 min em cache depois de um push; a API do GitHub responde
+    na hora (60 consultas/h sem login), entao ela vem primeiro (so no repositorio oficial) e o raw e o plano B."""
+    if raw == RAW:
+        try:
+            v = _read_capped(API + "/contents/VERSION?ref=" + BRANCH, 64, hosts, ua,
+                             "application/vnd.github.raw").decode("utf-8", "replace").strip()
+            if VERSION_RE.match(v):
+                return v
+        except (OSError, UpdateError):
+            pass
     v = _read_capped(raw + "VERSION", 64, hosts, ua).decode("utf-8", "replace").strip()
     if not VERSION_RE.match(v):
         raise UpdateError("VERSION remoto invalido")
@@ -211,6 +227,13 @@ def check_and_update(app_dir, current, raw=RAW, zip_url=ZIP, hosts=ALLOWED_HOSTS
         return "dev", remote
     if not apply_update:
         return "available", remote
+    if zip_url == ZIP:  # baixa o commit exato (sem cache): o zip da branch pode vir de uma copia antiga
+        try:
+            sha = _read_capped(API + "/commits/" + BRANCH, 64, hosts, ua, "application/vnd.github.sha").decode("ascii", "replace").strip()
+            if re.match(r"^[0-9a-f]{40}$", sha):
+                zip_url = "https://codeload.github.com/%s/zip/%s" % (REPO, sha)
+        except (OSError, UpdateError):
+            pass
     files = stage(_read_capped(zip_url, MAX_ZIP, hosts, ua), remote)
     apply(app_dir, files)
     return "updated", remote
