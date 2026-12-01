@@ -32,7 +32,9 @@ pythonw setup.pyw --silent --no-autostart --desktop --mode card
 pythonw setup.pyw --uninstall --silent --purge          # remove também as configurações
 ```
 
-Requer Windows 10/11 e Python 3 com tkinter (instalador do python.org). Como o instalador é um script Python (sem `.exe`
+Requer Windows 10/11 e Python 3 com tkinter. Se não houver Python, o `Instalar.cmd` avisa e, com o seu OK
+(`S/N`), instala o Python 3.12 pelo `winget`, só para o seu usuário e sem administrador; sem `winget`, abre a página
+de download do python.org. Como o instalador é um script Python (sem `.exe`
 próprio), ele não aciona o bloqueio de antivírus a executáveis desconhecidos.
 
 ## Como rodar (sem instalar)
