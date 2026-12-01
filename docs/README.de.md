@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center">Ein Pixel-Maskottchen, das deine Nutzungslimits von <b>Claude Code</b> und <b>Codex</b> unter Windows immer im Vordergrund anzeigt und auf deren Aktivität reagiert.</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <b>Deutsch</b> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <b>Deutsch</b> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
 
 > Inoffizielles Projekt, nicht mit Anthropic oder OpenAI verbunden.
 
 ## Vorschau
 
-![PETAI](docs/img/de/preview.gif)
+![PETAI](img/de/preview.gif)
 
-![PETAI-Leistenmodus mit arbeitenden Claude und Codex](docs/img/de/bar.png)
+![PETAI-Leistenmodus mit arbeitenden Claude und Codex](img/de/bar.png)
 
-![Die beiden Maskottchen erzählen sich gegenseitig einen Witz](docs/img/de/joke.png)
+![Die beiden Maskottchen erzählen sich gegenseitig einen Witz](img/de/joke.png)
 
 ## Was angezeigt wird
 
@@ -74,11 +74,11 @@ Ohne Installation: **`Abrir.cmd`** (oder `pythonw claudepet.pyw`; `pythonw claud
 
 Prüft das Repository 20 s nach dem Start und danach alle 6 h. Gibt es eine neuere Version, wird sie heruntergeladen, validiert und an derselben Stelle neu gestartet. Menü: an/aus, „Jetzt nach Updates suchen“ und „Letztes Update rückgängig“.
 
-Sicherheit ([`updater.py`](updater.py)): akzeptiert nur `Math-benites/petai` und GitHub-Hosts; jede Datei muss zu `MANIFEST.sha256` passen; installiert nur `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` und `VERSION`; die Syntax wird vorher geprüft; bei jedem Fehler bleibt alles unverändert; ein Ordner mit `.git` wird nie aktualisiert. Die Authentizität beruht auf dem HTTPS von GitHub und dem Konto des Repository-Eigentümers; wenn dir das nicht reicht, schalte die automatischen Updates aus.
+Sicherheit ([`updater.py`](../updater.py)): akzeptiert nur `Math-benites/petai` und GitHub-Hosts; jede Datei muss zu `MANIFEST.sha256` passen; installiert nur `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` und `VERSION`; die Syntax wird vorher geprüft; bei jedem Fehler bleibt alles unverändert; ein Ordner mit `.git` wird nie aktualisiert. Die Authentizität beruht auf dem HTTPS von GitHub und dem Konto des Repository-Eigentümers; wenn dir das nicht reicht, schalte die automatischen Updates aus.
 
 **Eine Version veröffentlichen (Maintainer):** `VERSION` bearbeiten, `python tools/make_manifest.py` ausführen, committen und pushen. Neue Sprache? `locales/<code>.py` hinzufügen (`locales/en.py` kopieren), in `i18n.py` eintragen, `python tools/check_locale.py <code>` ausführen.
 
 ## Lizenz
 
-- **Code** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, siehe [`LICENSE`](LICENSE). Szene und Animationen angepasst von [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
-- **Maskottchen-Grafik** (`pet-assets/*.svg`): **nicht** MIT. Die Figur gehört Anthropic und es gibt keine Weiterverbreitungslizenz; nur für den persönlichen Gebrauch. Details in [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md). Wenn du forkst, ersetze die Grafik oder bitte um Erlaubnis.
+- **Code** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, siehe [`LICENSE`](../LICENSE). Szene und Animationen angepasst von [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
+- **Maskottchen-Grafik** (`pet-assets/*.svg`): **nicht** MIT. Die Figur gehört Anthropic und es gibt keine Weiterverbreitungslizenz; nur für den persönlichen Gebrauch. Details in [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md). Wenn du forkst, ersetze die Grafik oder bitte um Erlaubnis.

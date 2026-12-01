@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center">Пиксельный маскот, который показывает лимиты использования <b>Claude Code</b> и <b>Codex</b> в Windows, всегда поверх окон, и реагирует на то, чем они заняты.</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <b>Русский</b></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <b>Русский</b></p>
 
 > Неофициальный проект, не связан с Anthropic или OpenAI.
 
 ## Превью
 
-![PETAI](docs/img/ru/preview.gif)
+![PETAI](img/ru/preview.gif)
 
-![Режим полосы PETAI: Claude и Codex за работой](docs/img/ru/bar.png)
+![Режим полосы PETAI: Claude и Codex за работой](img/ru/bar.png)
 
-![Два маскота рассказывают друг другу шутку](docs/img/ru/joke.png)
+![Два маскота рассказывают друг другу шутку](img/ru/joke.png)
 
 ## Что он показывает
 
@@ -74,11 +74,11 @@ pythonw setup.pyw --uninstall --silent --purge
 
 Проверяет репозиторий через 20 с после запуска и каждые 6 ч. Если есть новая версия, она скачивается, проверяется и перезапускается на том же месте. Меню: вкл/выкл, «Проверить обновления» и «Откатить обновление».
 
-Безопасность ([`updater.py`](updater.py)): принимает только `Math-benites/petai` и хосты GitHub; каждый файл должен совпадать с `MANIFEST.sha256`; устанавливаются только `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` и `VERSION`; сначала проверяется синтаксис; при любой ошибке всё остаётся как было; папка с `.git` никогда не обновляется. Подлинность обеспечивают HTTPS GitHub и аккаунт владельца репозитория; если этого недостаточно, отключите автообновление.
+Безопасность ([`updater.py`](../updater.py)): принимает только `Math-benites/petai` и хосты GitHub; каждый файл должен совпадать с `MANIFEST.sha256`; устанавливаются только `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` и `VERSION`; сначала проверяется синтаксис; при любой ошибке всё остаётся как было; папка с `.git` никогда не обновляется. Подлинность обеспечивают HTTPS GitHub и аккаунт владельца репозитория; если этого недостаточно, отключите автообновление.
 
 **Публикация версии (мейнтейнер):** измените `VERSION`, выполните `python tools/make_manifest.py`, сделайте commit и push. Новый язык? Добавьте `locales/<code>.py` (скопируйте `locales/en.py`), укажите его в `i18n.py`, выполните `python tools/check_locale.py <code>`.
 
 ## Лицензия
 
-- **Код** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, см. [`LICENSE`](LICENSE). Сцена и анимации адаптированы из [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
-- **Графика маскота** (`pet-assets/*.svg`): **не** MIT. Персонаж принадлежит Anthropic, лицензии на распространение нет; только для личного использования. Подробности в [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md). Если делаете форк, замените графику или спросите разрешения.
+- **Код** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, см. [`LICENSE`](../LICENSE). Сцена и анимации адаптированы из [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
+- **Графика маскота** (`pet-assets/*.svg`): **не** MIT. Персонаж принадлежит Anthropic, лицензии на распространение нет; только для личного использования. Подробности в [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md). Если делаете форк, замените графику или спросите разрешения.

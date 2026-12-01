@@ -18,7 +18,6 @@ SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "se
 def main():
     rels = list(SHIP) + sorted(str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "pet-assets").glob("*") if p.is_file())
     rels += sorted(str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "locales").glob("*.py"))  # idiomas
-    rels += sorted(p.name for p in ROOT.glob("README.*.md"))  # READMEs traduzidos
     lines = []
     for rel in rels:
         updater.safe_rel(rel)  # valida extensao/caminho

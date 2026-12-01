@@ -4,7 +4,7 @@
 
 <p align="center">A pixel mascot that shows your <b>Claude Code</b> and <b>Codex</b> usage limits on Windows, always on top, and reacts to what they are doing.</p>
 
-<p align="center"><b>English</b> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><b>English</b> · <a href="docs/README.pt.md">Português</a> · <a href="docs/README.es.md">Español</a> · <a href="docs/README.fr.md">Français</a> · <a href="docs/README.de.md">Deutsch</a> · <a href="docs/README.zh.md">简体中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ru.md">Русский</a></p>
 
 > Unofficial project, not affiliated with Anthropic or OpenAI.
 

@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center">一个像素风吉祥物,在 Windows 上始终置顶显示你的 <b>Claude Code</b> 和 <b>Codex</b> 用量限额,并对它们正在做的事做出反应。</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
 
 > 非官方项目,与 Anthropic 或 OpenAI 无任何关联。
 
 ## 预览
 
-![PETAI](docs/img/zh/preview.gif)
+![PETAI](img/zh/preview.gif)
 
-![PETAI 条形模式,Claude 和 Codex 正在工作](docs/img/zh/bar.png)
+![PETAI 条形模式,Claude 和 Codex 正在工作](img/zh/bar.png)
 
-![两个吉祥物互相讲笑话](docs/img/zh/joke.png)
+![两个吉祥物互相讲笑话](img/zh/joke.png)
 
 ## 显示内容
 
@@ -74,11 +74,11 @@ pythonw setup.pyw --uninstall --silent --purge
 
 启动 20 秒后检查仓库,之后每 6 小时检查一次。如果有新版本,会下载、校验并在原位置重启。菜单:开/关、“立即检查更新”和“撤销上次更新”。
 
-安全性([`updater.py`](updater.py)):只接受 `Math-benites/petai` 和 GitHub 主机;每个文件都必须与 `MANIFEST.sha256` 匹配;只安装 `.py`、`.pyw`、`.svg`、`.md`、`.txt`、`LICENSE` 和 `VERSION`;先检查语法;任何失败都会保持原状;带有 `.git` 的文件夹永远不会被更新。真实性依赖于 GitHub 的 HTTPS 和仓库所有者的账号;如果这对你不够,请关闭自动更新。
+安全性([`updater.py`](../updater.py)):只接受 `Math-benites/petai` 和 GitHub 主机;每个文件都必须与 `MANIFEST.sha256` 匹配;只安装 `.py`、`.pyw`、`.svg`、`.md`、`.txt`、`LICENSE` 和 `VERSION`;先检查语法;任何失败都会保持原状;带有 `.git` 的文件夹永远不会被更新。真实性依赖于 GitHub 的 HTTPS 和仓库所有者的账号;如果这对你不够,请关闭自动更新。
 
 **发布新版本(维护者):** 编辑 `VERSION`,运行 `python tools/make_manifest.py`,然后提交并推送。要添加新语言?添加 `locales/<code>.py`(复制 `locales/en.py`),在 `i18n.py` 中登记,然后运行 `python tools/check_locale.py <code>`。
 
 ## 许可证
 
-- **代码**(`claudebar.py`、`claudepet.pyw`、`tray.py`、`updater.py`、`i18n.py`、`locales/`):MIT,见 [`LICENSE`](LICENSE)。场景和动画改编自 [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet)(MIT,© 2026 Harriszed)。
-- **吉祥物美术**(`pet-assets/*.svg`):**不是** MIT。该角色属于 Anthropic,没有再分发许可;仅限个人使用。详情见 [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md)。如果你 fork 本项目,请替换美术素材或征求许可。
+- **代码**(`claudebar.py`、`claudepet.pyw`、`tray.py`、`updater.py`、`i18n.py`、`locales/`):MIT,见 [`LICENSE`](../LICENSE)。场景和动画改编自 [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet)(MIT,© 2026 Harriszed)。
+- **吉祥物美术**(`pet-assets/*.svg`):**不是** MIT。该角色属于 Anthropic,没有再分发许可;仅限个人使用。详情见 [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md)。如果你 fork 本项目,请替换美术素材或征求许可。

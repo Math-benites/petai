@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center"><b>Claude Code</b> と <b>Codex</b> の使用量上限を Windows の最前面に表示し、その作業状況に反応するピクセルマスコットです。</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <b>日本語</b> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <b>日本語</b> · <a href="README.ru.md">Русский</a></p>
 
 > 非公式プロジェクトです。Anthropic および OpenAI とは無関係です。
 
 ## プレビュー
 
-![PETAI](docs/img/ja/preview.gif)
+![PETAI](img/ja/preview.gif)
 
-![Claude と Codex が作業中の PETAI バーモード](docs/img/ja/bar.png)
+![Claude と Codex が作業中の PETAI バーモード](img/ja/bar.png)
 
-![2体のマスコットがお互いにジョークを言い合う様子](docs/img/ja/joke.png)
+![2体のマスコットがお互いにジョークを言い合う様子](img/ja/joke.png)
 
 ## 表示内容
 
@@ -74,11 +74,11 @@ Windows 10/11 と、tkinter を含む Python 3 が必要です。Python がな�
 
 起動の20秒後と、その後6時間ごとにリポジトリを確認します。新しいバージョンがあれば、ダウンロード、検証を行い、同じ場所で再起動します。メニュー: オン/オフ、「今すぐ更新を確認」、「直前の更新を元に戻す」。
 
-セキュリティ([`updater.py`](updater.py)): `Math-benites/petai` と GitHub のホストのみ許可。すべてのファイルが `MANIFEST.sha256` と一致する必要があります。インストールするのは `.py`、`.pyw`、`.svg`、`.md`、`.txt`、`LICENSE`、`VERSION` のみ。先に構文チェックを行い、失敗した場合は何も変更されません。`.git` があるフォルダは更新されません。真正性は GitHub の HTTPS とリポジトリ所有者のアカウントに依拠します。それで不十分な場合は、自動アップデートをオフにしてください。
+セキュリティ([`updater.py`](../updater.py)): `Math-benites/petai` と GitHub のホストのみ許可。すべてのファイルが `MANIFEST.sha256` と一致する必要があります。インストールするのは `.py`、`.pyw`、`.svg`、`.md`、`.txt`、`LICENSE`、`VERSION` のみ。先に構文チェックを行い、失敗した場合は何も変更されません。`.git` があるフォルダは更新されません。真正性は GitHub の HTTPS とリポジトリ所有者のアカウントに依拠します。それで不十分な場合は、自動アップデートをオフにしてください。
 
 **バージョンの公開(メンテナー向け):** `VERSION` を編集し、`python tools/make_manifest.py` を実行して、commit と push をします。新しい言語を追加するには、`locales/<code>.py`(`locales/en.py` をコピー)を追加し、`i18n.py` に登録して、`python tools/check_locale.py <code>` を実行します。
 
 ## ライセンス
 
-- **コード**(`claudebar.py`、`claudepet.pyw`、`tray.py`、`updater.py`、`i18n.py`、`locales/`): MIT。[`LICENSE`](LICENSE) を参照。シーンとアニメーションは [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet)(MIT、© 2026 Harriszed)を改変したものです。
-- **マスコットのアート**(`pet-assets/*.svg`): MIT では**ありません**。キャラクターの権利は Anthropic に帰属し、再配布のライセンスはありません。個人利用のみです。詳細は [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md) を参照。フォークする場合は、アートを差し替えるか許可を得てください。
+- **コード**(`claudebar.py`、`claudepet.pyw`、`tray.py`、`updater.py`、`i18n.py`、`locales/`): MIT。[`LICENSE`](../LICENSE) を参照。シーンとアニメーションは [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet)(MIT、© 2026 Harriszed)を改変したものです。
+- **マスコットのアート**(`pet-assets/*.svg`): MIT では**ありません**。キャラクターの権利は Anthropic に帰属し、再配布のライセンスはありません。個人利用のみです。詳細は [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md) を参照。フォークする場合は、アートを差し替えるか許可を得てください。

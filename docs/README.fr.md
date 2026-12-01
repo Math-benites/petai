@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center">Une mascotte en pixel art qui affiche vos limites d'usage de <b>Claude Code</b> et <b>Codex</b> sous Windows, toujours au premier plan, et réagit à ce qu'ils font.</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <a href="README.es.md">Español</a> · <b>Français</b> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
 
 > Projet non officiel, sans lien avec Anthropic ni OpenAI.
 
 ## Aperçu
 
-![PETAI](docs/img/fr/preview.gif)
+![PETAI](img/fr/preview.gif)
 
-![PETAI en mode barre avec Claude et Codex au travail](docs/img/fr/bar.png)
+![PETAI en mode barre avec Claude et Codex au travail](img/fr/bar.png)
 
-![Les deux mascottes se racontent une blague](docs/img/fr/joke.png)
+![Les deux mascottes se racontent une blague](img/fr/joke.png)
 
 ## Ce qu'il affiche
 
@@ -74,11 +74,11 @@ Sans installer : **`Abrir.cmd`** (ou `pythonw claudepet.pyw` ; `pythonw claudeba
 
 Vérifie le dépôt 20 s après le démarrage, puis toutes les 6 h. S'il existe une version plus récente, il la télécharge, la valide et redémarre au même endroit. Menu : activer/désactiver, « Rechercher des mises à jour » et « Annuler la dernière mise à jour ».
 
-Sécurité ([`updater.py`](updater.py)) : n'accepte que `Math-benites/petai` et les hôtes GitHub ; chaque fichier doit correspondre à `MANIFEST.sha256` ; n'installe que `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` et `VERSION` ; la syntaxe est vérifiée d'abord ; tout échec laisse tout en l'état ; un dossier contenant `.git` n'est jamais mis à jour. L'authenticité repose sur le HTTPS de GitHub et le compte du propriétaire du dépôt ; si cela ne vous suffit pas, désactivez les mises à jour automatiques.
+Sécurité ([`updater.py`](../updater.py)) : n'accepte que `Math-benites/petai` et les hôtes GitHub ; chaque fichier doit correspondre à `MANIFEST.sha256` ; n'installe que `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` et `VERSION` ; la syntaxe est vérifiée d'abord ; tout échec laisse tout en l'état ; un dossier contenant `.git` n'est jamais mis à jour. L'authenticité repose sur le HTTPS de GitHub et le compte du propriétaire du dépôt ; si cela ne vous suffit pas, désactivez les mises à jour automatiques.
 
 **Publier une version (mainteneur) :** modifiez `VERSION`, lancez `python tools/make_manifest.py`, puis commit et push. Nouvelle langue ? Ajoutez `locales/<code>.py` (copie de `locales/en.py`), déclarez-la dans `i18n.py`, lancez `python tools/check_locale.py <code>`.
 
 ## Licence
 
-- **Code** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`) : MIT, voir [`LICENSE`](LICENSE). Scène et animations adaptées de [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
-- **Illustrations de la mascotte** (`pet-assets/*.svg`) : **pas** sous MIT. Le personnage appartient à Anthropic et il n'existe aucune licence de redistribution ; usage personnel uniquement. Détails dans [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md). Si vous faites un fork, remplacez les illustrations ou demandez l'autorisation.
+- **Code** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`) : MIT, voir [`LICENSE`](../LICENSE). Scène et animations adaptées de [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
+- **Illustrations de la mascotte** (`pet-assets/*.svg`) : **pas** sous MIT. Le personnage appartient à Anthropic et il n'existe aucune licence de redistribution ; usage personnel uniquement. Détails dans [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md). Si vous faites un fork, remplacez les illustrations ou demandez l'autorisation.

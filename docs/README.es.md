@@ -1,20 +1,20 @@
-<p align="center"><img src="docs/petai-logo.png" width="160" alt="PETAI"></p>
+<p align="center"><img src="petai-logo.png" width="160" alt="PETAI"></p>
 
 <h1 align="center">PETAI</h1>
 
 <p align="center">Una mascota pixelada que muestra los límites de uso de <b>Claude Code</b> y <b>Codex</b> en Windows, siempre visible y que reacciona a lo que están haciendo.</p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.pt.md">Português</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><a href="../README.md">English</a> · <a href="README.pt.md">Português</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ru.md">Русский</a></p>
 
 > Proyecto no oficial, sin relación con Anthropic ni OpenAI.
 
 ## Vista previa
 
-![PETAI](docs/img/es/preview.gif)
+![PETAI](img/es/preview.gif)
 
-![Modo barra de PETAI con Claude y Codex trabajando](docs/img/es/bar.png)
+![Modo barra de PETAI con Claude y Codex trabajando](img/es/bar.png)
 
-![Las dos mascotas contándose un chiste](docs/img/es/joke.png)
+![Las dos mascotas contándose un chiste](img/es/joke.png)
 
 ## Qué muestra
 
@@ -74,11 +74,11 @@ Sin instalar: **`Abrir.cmd`** (o `pythonw claudepet.pyw`; `pythonw claudebar.py`
 
 Revisa el repositorio 20 s después de iniciar y cada 6 h. Si hay una versión más reciente, la descarga, la valida y se reinicia en el mismo lugar. Menú: activar/desactivar, "Buscar actualizaciones ahora" y "Revertir última actualización".
 
-Seguridad ([`updater.py`](updater.py)): solo acepta `Math-benites/petai` y hosts de GitHub; cada archivo debe coincidir con `MANIFEST.sha256`; solo instala `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` y `VERSION`; primero se verifica la sintaxis; cualquier fallo deja todo como estaba; una carpeta con `.git` nunca se actualiza. La autenticidad proviene del HTTPS de GitHub y de la cuenta del propietario del repositorio; si eso no te basta, desactiva las actualizaciones automáticas.
+Seguridad ([`updater.py`](../updater.py)): solo acepta `Math-benites/petai` y hosts de GitHub; cada archivo debe coincidir con `MANIFEST.sha256`; solo instala `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` y `VERSION`; primero se verifica la sintaxis; cualquier fallo deja todo como estaba; una carpeta con `.git` nunca se actualiza. La autenticidad proviene del HTTPS de GitHub y de la cuenta del propietario del repositorio; si eso no te basta, desactiva las actualizaciones automáticas.
 
 **Publicar una versión (mantenedor):** edita `VERSION`, ejecuta `python tools/make_manifest.py`, haz commit y push. ¿Un idioma nuevo? Añade `locales/<code>.py` (copia `locales/en.py`), inclúyelo en `i18n.py` y ejecuta `python tools/check_locale.py <code>`.
 
 ## Licencia
 
-- **Código** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, consulta [`LICENSE`](LICENSE). Escena y animaciones adaptadas de [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
-- **Arte de la mascota** (`pet-assets/*.svg`): **no** es MIT. El personaje pertenece a Anthropic y no hay licencia de redistribución; solo uso personal. Detalles en [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md). Si haces un fork, reemplaza el arte o pide permiso.
+- **Código** (`claudebar.py`, `claudepet.pyw`, `tray.py`, `updater.py`, `i18n.py`, `locales/`): MIT, consulta [`LICENSE`](../LICENSE). Escena y animaciones adaptadas de [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
+- **Arte de la mascota** (`pet-assets/*.svg`): **no** es MIT. El personaje pertenece a Anthropic y no hay licencia de redistribución; solo uso personal. Detalles en [`pet-assets/NOTICE.md`](../pet-assets/NOTICE.md). Si haces un fork, reemplaza el arte o pide permiso.
