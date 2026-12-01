@@ -202,12 +202,13 @@ def rollback(app_dir):
 def check_and_update(app_dir, current, raw=RAW, zip_url=ZIP, hosts=ALLOWED_HOSTS, apply_update=True, ua=None):
     """Devolve (estado, versao): 'dev', 'uptodate', 'available' (so checou) ou 'updated'. Levanta UpdateError/OSError."""
     app_dir = Path(app_dir)
-    if (app_dir / ".git").exists():
-        return "dev", current
+    dev = (app_dir / ".git").exists()
     ua = ua or "ClaudePet/%s" % current
     remote = fetch_remote_version(raw, hosts, ua)
     if parse_version(remote) <= parse_version(current):
         return "uptodate", current
+    if dev:  # copia git: so informa, nunca sobrescreve
+        return "dev", remote
     if not apply_update:
         return "available", remote
     files = stage(_read_capped(zip_url, MAX_ZIP, hosts, ua), remote)

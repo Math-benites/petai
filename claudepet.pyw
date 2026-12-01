@@ -1005,7 +1005,9 @@ class Pet:
         elif manual:
             from tkinter import messagebox
             msg = {"uptodate": "Você já está na versão mais recente (v%s)." % self.version,
-                   "dev": "Esta é uma pasta de desenvolvimento (git): use git pull para atualizar.",
+                   "dev": "Há uma versão nova (v%s), mas esta é uma pasta de desenvolvimento (git): "
+                          "use git pull para atualizar." % ver,
+                   "available": "Há uma versão nova (v%s)." % ver,
                    "error": "Não foi possível atualizar agora:\n%s" % err}.get(st, st)
             messagebox.showinfo("ClaudePet", msg, parent=self.root)
 
