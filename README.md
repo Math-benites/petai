@@ -1,0 +1,56 @@
+# cclaude
+
+Barra de consumo do **Claude Code** para Windows, sempre no topo, com um mascote pixel que reage ao que o Claude está fazendo.
+
+- Uso da **sessão de 5h** e dos **limites semanais** (7d), com tempo até o reset.
+- Mascote animado: lendo, escrevendo, rodando comandos, testes, commit, pensando, erro, pronto, dormindo, piadas aleatórias.
+- Mini-cenário com sol, lua e estrelas que acompanha a hora real.
+- Modo **barra** (horizontal, no topo da tela) ou **cartão**.
+- Só biblioteca padrão do Python (tkinter). Sem `pip`, sem Electron.
+
+> Projeto não oficial, sem afiliação com a Anthropic.
+
+## Como rodar
+
+Requer Windows e Python 3 com tkinter (instalador padrão do python.org já inclui).
+
+```powershell
+pythonw claudepet.pyw     # mascote + barra de uso (recomendado)
+pythonw claudebar.py      # só a barra de uso, sem mascote
+```
+
+Uso: arraste para mover, clique no mascote, clique na área de uso para abrir o painel, botão direito para o menu
+(alternar barra/cartão, prévia do dia, calibrar, sempre no topo, sair). Configuração em `%APPDATA%\ClaudeBar\`.
+
+## De onde vêm os números
+
+1. **API de uso (valor real).** `GET https://api.anthropic.com/api/oauth/usage` com o login do Claude Code,
+   lido de `~\.claude\.credentials.json`. É um endpoint **não documentado** e pode mudar sem aviso.
+   Se o token expirar, abra o `claude` e rode `/login`. O app não renova o token sozinho.
+2. **Estimativa local (marcada com `~`).** Soma os tokens dos transcripts em `~\.claude\projects\**\*.jsonl`.
+   Só enxerga o uso do Claude Code neste PC. Use "Calibrar com % reais" no menu para ajustar.
+
+O mascote infere o estado lendo os mesmos transcripts. **Nenhum hook é instalado** e nenhuma configuração do
+Claude Code é alterada.
+
+## Segurança e privacidade
+
+- O token OAuth é lido do arquivo local e enviado **somente** para `api.anthropic.com` (HTTPS). Não é gravado,
+  logado nem enviado a outro lugar.
+- Nenhuma telemetria, nenhum serviço de terceiros, nenhum download em tempo de execução.
+- O app só lê arquivos em `~\.claude` e grava sua própria configuração em `%APPDATA%\ClaudeBar`.
+- Sem dependências externas: o que roda é o código deste repositório mais a biblioteca padrão do Python.
+- Revise o código antes de rodar: [`claudebar.py`](claudebar.py) (rede e token) e [`claudepet.pyw`](claudepet.pyw).
+
+Ambientes corporativos com antivírus/EDR podem bloquear executáveis não assinados. Por isso o projeto é
+distribuído como código Python, sem `.exe`. Se precisar de um binário, o caminho legítimo é assinar o build
+(certificado de assinatura de código) e pedir à TI para liberar pelo hash ou pelo certificado.
+
+## Licenças
+
+- **Código** (`claudebar.py`, `claudepet.pyw`, `ClaudeBar.cs`): MIT, ver [`LICENSE`](LICENSE).
+- A lógica do cenário e das animações foi adaptada de
+  [claude-desktop-pet](https://github.com/Harriszed/claude-desktop-pet) (MIT, © 2026 Harriszed).
+- **Arte do mascote** (`pet-assets/*.svg`): **não** está sob a licença MIT. O personagem pertence à Anthropic e
+  nenhuma licença de redistribuição foi encontrada. Detalhes em [`pet-assets/NOTICE.md`](pet-assets/NOTICE.md).
+  Se você forkar ou reutilizar, remova ou substitua a arte e obtenha permissão antes de qualquer uso além do pessoal.

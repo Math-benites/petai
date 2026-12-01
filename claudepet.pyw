@@ -1,0 +1,1406 @@
+"""ClaudePet: mascote do Claude + painel de uso, sempre no topo. Somente biblioteca padrao.
+
+Arte e animacoes: pet-assets/*.svg (projeto claude-desktop-pet, Harriszed; ver pet-assets/NOTICE.md:
+a arte NAO esta sob a licenca MIT e o personagem pertence a Anthropic. Uso pessoal local apenas).
+O mascote reage ao que o Claude Code faz lendo os transcripts em ~/.claude/projects (sem hooks).
+Uso (5h / 7d): API de uso (token do ~/.claude) com fallback para estimativa local (marcada com ~).
+"""
+import json
+import math
+import os
+import random
+import re
+import sys
+import threading
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tkinter import simpledialog
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
+
+ASSETS = HERE / "pet-assets"
+PROJ = cb.PROJ
+CFG_DIR = cb.CFG_DIR
+CFG = CFG_DIR / "claudepet.json"
+
+# ---------- layout (espelha o card do projeto original) ----------
+CARD_W = 340
+PAD = 10
+SCENE_X, SCENE_Y, SCENE_W, SCENE_H = 11, 33, 318, 106
+LANE_W, VIEW_TOP, VIEW_H, GROUND_Y = 600, 20, 200, 196
+K = SCENE_W / LANE_W
+SY = SCENE_H / VIEW_H
+STATUS_Y = SCENE_Y + SCENE_H + 8
+BASE_H = STATUS_Y + 28
+CHAR_W, CHAR_H, CHAR_TOP = 128, 117.3, -10.6
+CENTER_X, MIN_X, MAX_X = 180, 120, 240
+WALK_SPEED = 90
+WANDER_MS = 15000
+
+BAR_H = 60
+BLOCK_W = 230
+ORANGE = "#d97757"
+FG, FG2, FG3 = "#e8e2da", "#b9b2a8", "#8d867c"
+TRACK = "#3a3530"
+BLUE_TRACK = "#3a3530"
+
+LABELS = {
+    "idle": "Esperando você", "thinking": "Pensando", "using-tool": "Usando uma ferramenta",
+    "directing-helpers": "Dirigindo ajudantes", "done": "Pronto!", "greeting": "Olá!", "asleep": "Dormindo",
+    "reading": "Lendo arquivos", "writing": "Escrevendo", "running-commands": "Rodando comandos",
+    "searching-web": "Pesquisando na web", "searching-code": "Buscando no código", "testing": "Rodando testes",
+    "committing": "Fazendo commit", "waiting-for-you": "Precisa de você", "error": "Algo falhou",
+    "compacting": "Organizando a memória", "context-nearly-full": "Memória quase cheia",
+    "plan-progress": "Atualizando o plano", "server-running": "Servidor rodando", "typing": "Ouvindo",
+    "walking": "Passeando",
+}
+IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
+GAGS = [("coffee", "Café. Sempre café."), ("deploy", "Deploy em produção..."), ("dance", "*entregou*"),
+        ("buffering", "Carregando..."), ("hallucinate", "Totalmente real. Confia."),
+        ("tokens", "Contando tokens..."), ("context", "Janela de contexto: cheia"),
+        ("prompt", "Pensando muito..."), ("robot", "Olá, colega IA"), ("nap", "Ajustando a mim mesmo...")]
+QUIPS = ["*se espreguiça*", "Pronto quando você estiver", "Bom dia pra programar", "Hmm...", "Algum bug hoje?",
+         "Hora do lanche?", "Ainda aqui!", "Testes passam? Provavelmente."]
+
+
+# ---------- cores ----------
+def hexrgb(c):
+    return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def mix(a, b, t):
+    ra, rb = hexrgb(a), hexrgb(b)
+    return "#%02x%02x%02x" % tuple(max(0, min(255, round(x + (y - x) * t))) for x, y in zip(ra, rb))
+
+
+def blend(a, b, t):
+    if isinstance(a, list):
+        return [mix(x, y, t) for x, y in zip(a, b)]
+    if isinstance(a, str):
+        return mix(a, b, t)
+    return a + (b - a) * t
+
+
+PALETTES = {
+    "night": dict(sky=["#171a2c", "#1b1f35", "#20253f", "#262c4a"], hill=["#2c3150", "#2a2f4c"], grass=["#6b8f4e", "#557540"], tuft="#7da35b", stars=1, cloud=0, cloudc="#3a4166"),
+    "dawn": dict(sky=["#3b3a63", "#7a5a82", "#d9808a", "#f4b27a"], hill=["#5c4068", "#563b62"], grass=["#6f8f55", "#587545"], tuft="#86a863", stars=0.3, cloud=0.5, cloudc="#ffd3c4"),
+    "day": dict(sky=["#4a90d9", "#6aa8e4", "#8cc0ee", "#b0d6f4"], hill=["#5f8a78", "#58826f"], grass=["#6fae4e", "#5a9340"], tuft="#8cc462", stars=0, cloud=1, cloudc="#ffffff"),
+    "sunset": dict(sky=["#2f2b5a", "#8a4a7a", "#e0705a", "#f5a55a"], hill=["#53325a", "#4d2d54"], grass=["#6b8648", "#557040"], tuft="#80a05a", stars=0.2, cloud=0.5, cloudc="#ffc29a"),
+}
+TIMELINE = [(0, "night"), (5, "night"), (6.5, "dawn"), (8.5, "day"), (17, "day"), (18.5, "sunset"), (20.5, "night"), (24, "night")]
+STARS = [(30, 40), (96, 64), (150, 34), (222, 52), (276, 30), (330, 70), (392, 44), (462, 62), (522, 36), (570, 78), (60, 96), (186, 104), (300, 112), (420, 100), (540, 118)]
+CLOUDS = [(60, 52, 1), (318, 40, 0.8), (452, 80, 0.9), (180, 34, 0.7), (560, 46, 0.8), (230, 86, 0.6), (8, 92, 0.7), (390, 98, 0.6), (510, 22, 0.7)]
+TREES = [(34, 1), (58, 0.8), (150, 1.1), (290, 0.9), (318, 1.2), (436, 1), (532, 1.1), (566, 0.8)]
+
+
+def palette_at(h):
+    k = 0
+    while k < len(TIMELINE) - 2 and h >= TIMELINE[k + 1][0]:
+        k += 1
+    (h0, n0), (h1, n1) = TIMELINE[k], TIMELINE[k + 1]
+    t = (h - h0) / (h1 - h0)
+    A, B = PALETTES[n0], PALETTES[n1]
+    return {key: blend(A[key], B[key], t) for key in A}
+
+
+# ---------- sprites SVG (retangulos + frames alternados por opacidade) ----------
+RX_G = re.compile(r'<g class="cm-frame cm-frame-(\d+)">(.*?)</g>', re.S)
+RX_RECT = re.compile(r'<rect x="(-?[\d.]+)" y="(-?[\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="([^"]+)"')
+RX_HEX = re.compile(r"#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{3}")
+RX_KF = re.compile(r"@keyframes (\S+) \{((?:[^{}]|\{[^{}]*\})*)\}")
+RX_STEP = re.compile(r"([\d.]+)% \{ opacity: ([\d.]+); \}")
+
+
+class Sprite:
+    def __init__(self, path):
+        txt = path.read_text(encoding="utf-8")
+        vb = re.search(r'viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)"', txt)
+        self.vx, self.vy, self.vw, self.vh = (float(g) for g in vb.groups())
+        self.frames = {}
+        for m in RX_G.finditer(txt):
+            rects = []
+            for r in RX_RECT.finditer(m.group(2)):
+                col = RX_HEX.search(r.group(5))
+                if col:
+                    c = col.group(0)
+                    if len(c) == 4:
+                        c = "#" + "".join(ch * 2 for ch in c[1:])
+                    rects.append((float(r.group(1)), float(r.group(2)), float(r.group(3)), float(r.group(4)), c))
+            self.frames[int(m.group(1))] = rects
+        d = re.search(r"calc\(([\d.]+)s", txt)
+        self.duration = float(d.group(1)) if d else 4.0
+        kf = {}
+        for m in RX_KF.finditer(txt):
+            n = re.search(r"-(\d+)$", m.group(1))
+            if n:
+                kf[int(n.group(1))] = [(float(p), float(o)) for p, o in RX_STEP.findall(m.group(2))]
+        bps = sorted({p for steps in kf.values() for p, _ in steps} | {0.0})
+        timeline = []
+        for bp in bps:
+            vis = set()
+            for n in self.frames:
+                steps = kf.get(n)
+                if not steps:
+                    if n == min(self.frames):
+                        vis.add(n)
+                    continue
+                op = steps[0][1]
+                for p, o in steps:
+                    if p <= bp + 1e-9:
+                        op = o
+                if op > 0.5:
+                    vis.add(n)
+            if not timeline or timeline[-1][1] != vis:
+                timeline.append((bp, vis))
+        self.timeline = timeline  # [(pct, set(frames))]
+
+
+# ---------- leitura dos transcripts do Claude Code ----------
+def tool_state(name, inp):
+    cmd = str((inp or {}).get("command", ""))
+    if name == "Read":
+        return "reading"
+    if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return "writing"
+    if name in ("Grep", "Glob"):
+        return "searching-code"
+    if name in ("WebSearch", "WebFetch"):
+        return "searching-web"
+    if name == "TodoWrite":
+        return "plan-progress"
+    if name in ("Task", "Agent"):
+        return "directing-helpers"
+    if name == "AskUserQuestion":
+        return "waiting-for-you"
+    if name in ("Bash", "PowerShell"):
+        if re.search(r"\bgit\s+(commit|push)\b", cmd):
+            return "committing"
+        if re.search(r"\b(test|jest|vitest|pytest|playwright|mocha)\b", cmd):
+            return "testing"
+        if re.search(r"\b(run dev|npm start|expo start|vite|http-server|serve)\b", cmd):
+            return "server-running"
+        return "running-commands"
+    return "using-tool"
+
+
+def action_text(name, inp):
+    inp = inp or {}
+    base = lambda p: os.path.basename(str(p).replace("\\", "/")) or str(p)
+    if name == "Read":
+        return "Lendo " + base(inp.get("file_path", ""))
+    if name in ("Edit", "MultiEdit", "NotebookEdit"):
+        return "Editando " + base(inp.get("file_path", inp.get("notebook_path", "")))
+    if name == "Write":
+        return "Escrevendo " + base(inp.get("file_path", ""))
+    if name in ("Bash", "PowerShell"):
+        return str(inp.get("command", "")).strip().split("\n")[0][:70]
+    if name in ("Grep", "Glob"):
+        return "Buscando: " + str(inp.get("pattern", ""))[:50]
+    if name == "WebSearch":
+        return "Pesquisando: " + str(inp.get("query", ""))[:50]
+    if name == "WebFetch":
+        m = re.search(r"//([^/]+)", str(inp.get("url", "")))
+        return "Abrindo " + (m.group(1) if m else "página")
+    if name in ("Task", "Agent"):
+        return "Delegando: " + str(inp.get("description", ""))[:50]
+    if name == "TodoWrite":
+        return "Atualizando o plano"
+    if name == "AskUserQuestion":
+        return "Esperando sua resposta"
+    return name[:40]
+
+
+class Watcher:
+    TAIL = 262144
+
+    def __init__(self):
+        self.cache = {}
+        self.result = dict(state="asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
+
+    def analyze(self, f, st):
+        key = (st.st_mtime_ns, st.st_size)
+        hit = self.cache.get(str(f))
+        if hit and hit[0] == key:
+            return hit[1]
+        info = dict(kind="idle", state="idle", action="", cwd="", tasks=None)
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(max(0, st.st_size - self.TAIL))
+                data = fh.read().decode("utf-8", "ignore")
+        except OSError:
+            return info
+        lines = data.split("\n")
+        if st.st_size > self.TAIL:
+            lines = lines[1:]
+        entries = []
+        for ln in lines:
+            if '"message"' not in ln:
+                continue
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if e.get("type") in ("assistant", "user") and not e.get("isSidechain"):
+                entries.append(e)
+        if not entries:
+            self.cache[str(f)] = (key, info)
+            return info
+        for e in reversed(entries):
+            if e.get("cwd"):
+                info["cwd"] = e["cwd"]
+                break
+        for e in reversed(entries):  # ultimo plano (TodoWrite)
+            c = (e.get("message") or {}).get("content")
+            if e["type"] == "assistant" and isinstance(c, list):
+                tw = [b for b in c if b.get("type") == "tool_use" and b.get("name") == "TodoWrite"]
+                if tw:
+                    todos = (tw[-1].get("input") or {}).get("todos") or []
+                    if todos:
+                        info["tasks"] = dict(total=len(todos), done=sum(1 for t in todos if t.get("status") == "completed"))
+                    break
+        last = entries[-1]
+        msg = last.get("message") or {}
+        c = msg.get("content")
+        blocks = c if isinstance(c, list) else [dict(type="text", text=str(c or ""))]
+        if last["type"] == "assistant":
+            tus = [b for b in blocks if b.get("type") == "tool_use"]
+            if tus:
+                t = tus[-1]
+                info.update(kind="tool", state=tool_state(t.get("name", ""), t.get("input")),
+                            action=action_text(t.get("name", ""), t.get("input")))
+            elif msg.get("stop_reason") in ("end_turn", "stop_sequence", "max_tokens"):
+                info.update(kind="text_end")
+            else:
+                info.update(kind="text_mid")
+        else:
+            res = [b for b in blocks if b.get("type") == "tool_result"]
+            if res:
+                info["kind"] = "toolerror" if any(b.get("is_error") for b in res) else "toolresult"
+            else:
+                info["kind"] = "prompt"
+        self.cache[str(f)] = (key, info)
+        return info
+
+    def scan(self):
+        now = time.time()
+        sessions = []
+        try:
+            for d in os.scandir(PROJ):
+                if not d.is_dir():
+                    continue
+                for e in os.scandir(d.path):
+                    if e.name.endswith(".jsonl"):
+                        try:
+                            st = e.stat()
+                        except OSError:
+                            continue
+                        if now - st.st_mtime < 1800:
+                            sessions.append((st.st_mtime, Path(e.path), st))
+        except OSError:
+            pass
+        sessions.sort(key=lambda s: -s[0])
+        recs = []
+        for mt, f, st in sessions[:8]:
+            info = self.analyze(f, st)
+            age = now - mt
+            kind, stt = "", "idle"
+            k = info["kind"]
+            if k == "tool" and age < 900:
+                stt = info["state"]
+                kind = "wait" if stt == "waiting-for-you" else "busy"
+            elif k in ("prompt", "toolresult", "text_mid") and age < 240:
+                stt, kind = "thinking", "busy"
+            elif k == "toolerror":
+                if age < 8:
+                    stt, kind = "error", "busy"
+                elif age < 240:
+                    stt, kind = "thinking", "busy"
+            elif k == "text_end" and age < 8:
+                stt, kind = "done", "done"
+            name = os.path.basename(info["cwd"].replace("\\", "/")) or "Claude"
+            recs.append(dict(id=f.stem, name=name, st=kind, state=stt, action=info["action"] if kind == "busy" else "",
+                             tasks=info["tasks"], age=age))
+        r = dict(state="idle" if recs else "asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
+        if recs:
+            pick = next((x for x in recs if x["st"] in ("busy", "wait")), None) or next((x for x in recs if x["st"] == "done"), None) or recs[0]
+            r.update(state=pick["state"], action=pick["action"], project=pick["name"], tasks=pick["tasks"],
+                     busy=pick["st"] == "busy")
+            recent = [x for x in recs if x["age"] < 300]
+            if len(recent) > 1:
+                r["sessions"] = [dict(id=x["id"], name=x["name"], st=x["st"]) for x in recent[:5]]
+        self.result = r
+        return r
+
+
+# ---------- app ----------
+class Pet:
+    def __init__(self):
+        self.cfg = dict(x=None, y=None, topmost=True, compact=False, expanded=False, limit=0, week_limit=1900000, gags=True,
+                        mode="bar", bar_x=None, bar_y=0, bar_w=0)
+        try:
+            self.cfg.update(json.loads(CFG.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+        self.root = tk.Tk()
+        r = self.root
+        r.overrideredirect(True)
+        r.attributes("-topmost", bool(self.cfg["topmost"]))
+        r.configure(bg="#181614")
+        self.sw, self.sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        try:
+            import ctypes
+            gm = ctypes.windll.user32.GetSystemMetrics
+            self.vx, self.vy, self.vw, self.vh = gm(76), gm(77), gm(78), gm(79)
+            if self.vw <= 0:
+                raise ValueError
+        except Exception:  # noqa: BLE001
+            self.vx, self.vy, self.vw, self.vh = 0, 0, self.sw, self.sh
+        self.mode = self.cfg.get("mode", "bar")
+        self.hour_override = None
+        self.dim_zones = []
+        self.x = CENTER_X
+        self.set_layout()
+        self.height = self.base_h
+        x, y = self.initial_pos()
+        r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, x, y))
+        self.c = tk.Canvas(r, width=self.win_w, height=self.height, bg="#181614", highlightthickness=0)
+        self.c.pack(fill="both", expand=True)
+
+        self.f_proj = tkfont.Font(family="Segoe UI", size=-13)
+        self.f_b = tkfont.Font(family="Segoe UI", size=-13, weight="bold")
+        self.f_status = tkfont.Font(family="Segoe UI", size=-13)
+        self.f_use = tkfont.Font(family="Segoe UI", size=-10)
+        self.f_useb = tkfont.Font(family="Segoe UI", size=-10, weight="bold")
+        self.f_mono = tkfont.Font(family="Consolas", size=-11, weight="bold")
+        self.f_mono_s = tkfont.Font(family="Consolas", size=-10)
+        self.f_small = tkfont.Font(family="Segoe UI", size=-11)
+        self.f_row = tkfont.Font(family="Segoe UI", size=-13)
+        self.f_head = tkfont.Font(family="Segoe UI", size=-13, weight="bold")
+
+        self.sprites = {}
+        self.watcher = Watcher()
+        self.w = self.watcher.result
+        self.state = "asleep"
+        self.char_left = self.px(CENTER_X)
+        self._line2 = None
+        self.flip = False
+        self.walk_job = None
+        self.anim_job = None
+        self.idle_job = None
+        self.cur_sprite = None
+        self.cur_name = None
+        self.cur_idx = 0
+        self.quip = ""
+        self.last_walk = time.time()
+        self.busy_since = 0.0
+        self.drag = None
+        self.moved = False
+
+        # uso
+        self.data, self.status, self.plan, self.api_time = None, "aguardando", "", None
+        self.local = None
+        self.last_api = 0.0
+        self.usage_busy = False
+        self.err = ""
+
+        self.menu = tk.Menu(r, tearoff=0)
+        self.menu.add_command(label="Alternar barra / cartão", command=self.toggle_mode)
+        self.menu.add_command(label="Painel de uso (clique no uso)", command=self.toggle_expand)
+        self.menu.add_command(label="Modo compacto", command=self.toggle_compact)
+        self.menu.add_command(label="Prévia do dia (sol passando)", command=self.preview_day)
+        self.menu.add_command(label="Tocar uma piada", command=self.play_gag)
+        self.menu.add_command(label="Atualizar uso agora", command=lambda: self.refresh_usage(True))
+        self.menu.add_command(label="Calibrar com % reais...", command=self.calibrate)
+        self.top_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
+        self.menu.add_checkbutton(label="Sempre no topo", variable=self.top_var, command=self.toggle_top)
+        self.gag_var = tk.BooleanVar(value=bool(self.cfg["gags"]))
+        self.menu.add_checkbutton(label="Piadas e falas aleatórias", variable=self.gag_var, command=self.toggle_gags)
+        self.menu.add_separator()
+        self.menu.add_command(label="Sair", command=self.quit)
+
+        c = self.c
+        c.bind("<ButtonPress-1>", self.on_down)
+        c.bind("<B1-Motion>", self.on_move)
+        c.bind("<ButtonRelease-1>", self.on_up)
+        c.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
+
+        self.draw_card()
+        self.draw_backdrop()
+        self.set_state("asleep", force=True)
+        self.refresh_usage(True)
+        self.poll()
+        self.root.after(1000, self.tick_1s)
+        self.root.after(12000, self.tick_gag)
+        self.root.after(60000, self.tick_minute)
+
+    # ---------- util ----------
+    def sprite(self, name):
+        s = self.sprites.get(name)
+        if s is None:
+            path = ASSETS / (name + ".svg")
+            if not path.exists():
+                name = "idle"
+                path = ASSETS / "idle.svg"
+            s = self.sprites[name] = Sprite(path)
+        return s
+
+    def set_layout(self):
+        """Geometria da cena/mascote conforme o modo (barra horizontal ou cartao)."""
+        if self.mode == "bar":
+            self.win_w = int(self.cfg.get("bar_w") or min(self.sw - 24, 900))
+            # cena (ceu/sol/mascote) so no quadrado da esquerda
+            self.sx, self.sy_, self.scw, self.sch = 6, 4, 132, BAR_H - 8
+            self.cx0, self.cy0, self.carea_w, char_h = 6, 4, 132, BAR_H - 8
+            self.base_h = BAR_H
+            self.K = self.scw / LANE_W
+            self.SYs = self.sch / VIEW_H
+            self.lane_w = LANE_W
+        else:
+            self.win_w = CARD_W
+            self.sx, self.sy_, self.scw, self.sch = SCENE_X, SCENE_Y, SCENE_W, SCENE_H
+            self.cx0, self.cy0, self.carea_w, char_h = SCENE_X, SCENE_Y, SCENE_W, SCENE_H
+            self.base_h = BASE_H
+            self.K = SCENE_W / LANE_W
+            self.SYs = SCENE_H / VIEW_H
+            self.lane_w = LANE_W
+        self.cw = CHAR_W * char_h / SCENE_H
+        self.ch_ = CHAR_H * char_h / SCENE_H
+        self.ctop = CHAR_TOP * char_h / SCENE_H
+        self.char_left = self.px(self.x)
+
+    def px(self, lane_x):
+        """Posicao esquerda do mascote dentro da cena para uma coordenada de pista."""
+        if self.mode == "bar":
+            return (lane_x - MIN_X) / (MAX_X - MIN_X) * (self.carea_w - self.cw)
+        return lane_x * self.K
+
+    def initial_pos(self):
+        if self.mode == "bar":
+            x = self.cfg["bar_x"] if self.cfg["bar_x"] is not None else self.vx + (self.sw - self.win_w) // 2
+            y = self.cfg["bar_y"] if self.cfg["bar_y"] is not None else 0
+            if not (self.vx - 40 <= x < self.vx + self.vw - 40 and self.vy <= y < self.vy + self.vh - 20):
+                x, y = (self.sw - self.win_w) // 2, 0
+        else:
+            x = self.cfg["x"] if self.cfg["x"] is not None else self.sw - CARD_W - 16
+            y = self.cfg["y"] if self.cfg["y"] is not None else self.sh - BASE_H - 60
+            if not (self.vx <= x < self.vx + self.vw - 40 and self.vy <= y < self.vy + self.vh - 40):
+                x, y = self.sw - CARD_W - 16, self.sh - BASE_H - 60
+        return x, y
+
+    def refresh_scene(self):
+        self.draw_backdrop()
+        if self.mode == "bar":
+            self.c.tag_lower("bg")
+            self.c.tag_lower("card")
+            self.c.tag_raise("shade")
+            self.c.tag_raise("status")
+        self.c.tag_raise("char")
+        self.c.tag_raise("bubble")
+
+    def preview_day(self):
+        """Acelera o dia (5h -> 21h em ~20s) para ver o sol atravessar o ceu."""
+        if self.hour_override is not None:
+            return
+        self.hour_override = 5.0
+
+        def step():
+            if self.hour_override is None:
+                return
+            self.refresh_scene()
+            self.hour_override += 0.1
+            if self.hour_override > 21.0:
+                self.hour_override = None
+                self.refresh_scene()
+                return
+            self.root.after(120, step)
+
+        step()
+
+    def toggle_mode(self):
+        self.save()
+        self.mode = "card" if self.mode == "bar" else "bar"
+        self.cfg["mode"] = self.mode
+        if self.mode == "bar":
+            self.cfg["compact"] = False
+        self.set_layout()
+        self.cancel_walk()
+        x, y = self.initial_pos()
+        self.height = self.base_h
+        self.c.configure(width=self.win_w, height=self.height)
+        self.root.geometry("%dx%d+%d+%d" % (self.win_w, self.height, x, y))
+        self.c.delete("all")
+        self._line2 = None
+        self.draw_backdrop()
+        self.show_state(self.state)
+        self.draw_card()
+        self.draw_bubble()
+        self.save()
+
+    def save(self):
+        if self.mode == "bar":
+            self.cfg["bar_x"], self.cfg["bar_y"] = self.root.winfo_x(), self.root.winfo_y()
+        else:
+            self.cfg["x"], self.cfg["y"] = self.root.winfo_x(), self.root.winfo_y()
+        try:
+            CFG_DIR.mkdir(parents=True, exist_ok=True)
+            CFG.write_text(json.dumps(self.cfg), encoding="utf-8")
+        except OSError:
+            pass
+
+    def quit(self):
+        self.save()
+        self.root.destroy()
+
+    # ---------- interacao ----------
+    def on_down(self, e):
+        self.drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
+        self.press = (e.x, e.y)
+        self.moved = False
+
+    def on_move(self, e):
+        if not self.drag:
+            return
+        if abs(e.x - self.press[0]) + abs(e.y - self.press[1]) > 4:
+            self.moved = True
+        if self.moved:
+            self.root.geometry("+%d+%d" % (e.x_root - self.drag[0], e.y_root - self.drag[1]))
+
+    def on_up(self, e):
+        if self.moved:
+            self.save()
+            return
+        # clique simples
+        if self.in_char(e.x, e.y):
+            self.poke()
+        elif self.mode == "bar":
+            if e.y <= BAR_H and e.x > self.win_w - 2 * (BLOCK_W + 14) - 10:
+                self.toggle_expand()
+        elif STATUS_Y - 4 <= e.y <= STATUS_Y + 24 and e.x > CARD_W * 0.45:
+            self.toggle_expand()
+
+    def in_char(self, x, y):
+        l = self.cx0 + self.char_left
+        t = self.cy0 + self.ctop
+        return l <= x <= l + self.cw and t <= y <= t + self.ch_
+
+    def poke(self):
+        if self.state in ("idle", "asleep") and not self.walk_job:
+            dur = self.sprite("greeting").duration
+            self.show("greeting")
+            self.quip = random.choice(QUIPS)
+            self.draw_bubble()
+            self.root.after(int(dur * 1000), self.after_poke)
+
+    def after_poke(self):
+        self.quip = ""
+        self.draw_bubble()
+        if self.state in ("idle", "asleep") and not self.walk_job:
+            self.show_state(self.state)
+
+    def toggle_top(self):
+        self.cfg["topmost"] = self.top_var.get()
+        self.root.attributes("-topmost", self.cfg["topmost"])
+        self.save()
+
+    def toggle_gags(self):
+        self.cfg["gags"] = self.gag_var.get()
+        self.save()
+
+    def toggle_expand(self):
+        self.cfg["expanded"] = not self.cfg["expanded"]
+        self.save()
+        self.draw_card()
+
+    def toggle_compact(self):
+        if self.mode == "bar":
+            return
+        self.cfg["compact"] = not self.cfg["compact"]
+        self.save()
+        self.draw_card()
+
+    def calibrate(self):
+        L = self.local
+        if not L:
+            return
+        p5 = simpledialog.askfloat("Calibrar", "% usado da sessão atual (0 = pular):", parent=self.root, minvalue=0, maxvalue=100)
+        p7 = simpledialog.askfloat("Calibrar", "% usado dos limites semanais (0 = pular):", parent=self.root, minvalue=0, maxvalue=100)
+        if p5 and L["used"] > 0:
+            self.cfg["limit"] = int(L["used"] / (p5 / 100.0))
+        if p7 and L["week"] > 0:
+            self.cfg["week_limit"] = int(L["week"] / (p7 / 100.0))
+        self.save()
+        self.refresh_usage(True)
+
+    # ---------- desenho: cartao ----------
+    def draw_bar_chrome(self):
+        c = self.c
+        c.delete("card")
+        panel_h = self.panel_height() if self.cfg["expanded"] else 0
+        self.status_y = BAR_H - 26
+        total = BAR_H + panel_h
+        self.resize(total)
+        W, H = self.win_w, total
+        bands = 12
+        for i in range(bands):
+            t = i / (bands - 1)
+            col = mix("#292623", "#1a1816", t)
+            c.create_rectangle(0, H * i // bands, W, H * (i + 1) // bands + 1, fill=col, width=0, tags="card")
+        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags="card")
+        c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
+        c.tag_lower("card")
+        self.draw_status()
+        if self.cfg["expanded"]:
+            self.draw_panel()
+        c.tag_lower("bg")
+        c.tag_lower("card")
+        c.tag_raise("shade")
+        c.tag_raise("status")
+        c.tag_raise("char")
+
+    def draw_card(self):
+        if self.mode == "bar":
+            return self.draw_bar_chrome()
+        c = self.c
+        c.delete("card")
+        compact = self.cfg["compact"]
+        panel_h = self.panel_height() if self.cfg["expanded"] else 0
+        self.status_y = 8 if compact else STATUS_Y
+        total = (8 + 28 if compact else BASE_H) + panel_h
+        self.resize(total)
+        W, H = CARD_W, total
+        # gradiente vertical
+        bands = 20
+        for i in range(bands):
+            t = i / (bands - 1)
+            col = mix("#292623", "#1f1d1b", t / 0.45) if t < 0.45 else mix("#1f1d1b", "#181614", (t - 0.45) / 0.55)
+            c.create_rectangle(0, H * i // bands, W, H * (i + 1) // bands + 1, fill=col, width=0, tags="card")
+        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags="card")
+        c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
+        c.tag_lower("card")
+        for t in ("bg", "char", "bubble"):
+            c.itemconfigure(t, state="hidden" if compact else "normal")
+        self.draw_top()
+        self.draw_status()
+        if self.cfg["expanded"]:
+            self.draw_panel()
+        if not compact:
+            c.tag_raise("bg")
+            c.tag_raise("char")
+            c.tag_raise("bubble")
+
+    def resize(self, new_h):
+        if new_h == self.height:
+            return
+        r = self.root
+        r.update_idletasks()
+        y = r.winfo_y()
+        if y + self.height / 2 > self.vy + self.vh / 2:
+            y -= new_h - self.height
+        y = max(self.vy, min(y, self.vy + self.vh - new_h))
+        self.height = new_h
+        self.c.configure(height=new_h)
+        if self.mode == "bar":
+            y = r.winfo_y()  # barra no topo: cresce para baixo
+            y = max(self.vy, min(y, self.vy + self.vh - new_h))
+        r.geometry("%dx%d+%d+%d" % (self.win_w, new_h, r.winfo_x(), y))
+
+    def proj_color(self, name):
+        cols = ["#d97757", "#6fb1e8", "#7bc47f", "#e0b04c", "#c08be0", "#e87fa6"]
+        h = 0
+        for ch in name or "":
+            h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+        return cols[h % len(cols)]
+
+    def draw_top(self):
+        c = self.c
+        c.delete("top")
+        if self.mode == "bar":
+            return self.draw_status()
+        if self.cfg["compact"]:
+            return
+        w = self.w
+        y = PAD + 9
+        sessions = w.get("sessions") or []
+        if len(sessions) > 1:
+            x = PAD + 2
+            for s in sessions:
+                col = {"busy": ORANGE, "wait": "#f0b35c", "done": "#7bc47f"}.get(s["st"], "#6b645b")
+                c.create_rectangle(x, y - 2, x + 5, y + 3, fill=col, width=0, tags="top")
+                tid = c.create_text(x + 9, y, text=s["name"], anchor="w", fill=self.proj_color(s["name"]), font=self.f_mono_s, tags="top")
+                bb = c.bbox(tid)
+                x = bb[2] + 10
+        else:
+            pc = self.proj_color(w.get("project"))
+            c.create_rectangle(PAD + 2, y - 3, PAD + 8, y + 3, fill=pc, width=0, tags="top")
+            c.create_text(PAD + 16, y, text=w.get("project", "Claude"), anchor="w", fill="#c9c3bb", font=self.f_proj, tags="top")
+        t = w.get("tasks")
+        if t and t.get("total"):
+            cells = min(t["total"], 10)
+            filled = round(t["done"] / t["total"] * cells)
+            label = "%d/%d" % (t["done"], t["total"])
+            lw = self.f_mono_s.measure(label)
+            x = CARD_W - PAD - 6 - lw
+            c.create_text(x, y, text=label, anchor="w", fill=FG2, font=self.f_mono_s, tags="top")
+            x -= 8
+            for k in range(cells - 1, -1, -1):
+                col = ORANGE if k < filled else ("#f2b49f" if k == filled and t["done"] < t["total"] else "#3a3530")
+                c.create_rectangle(x - 6, y - 4, x, y + 4, fill=col, width=0, tags="top")
+                x -= 8
+
+    # ---------- desenho: cenario ----------
+    def R(self, x, y, w, h, fill):
+        SCENE_W, SCENE_H, SCENE_X, SCENE_Y = self.scw, self.sch, self.sx, self.sy_
+        x0 = round(x * self.K)
+        x1 = round((x + w) * self.K)
+        y0 = round((y - VIEW_TOP) * self.SYs)
+        y1 = round((y + h - VIEW_TOP) * self.SYs)
+        x0, x1 = max(0, x0), min(SCENE_W, x1)
+        y0, y1 = max(0, y0), min(SCENE_H, y1)
+        if x1 <= x0:
+            x1 = x0 + 1 if x0 < SCENE_W else x0
+        if y1 <= y0:
+            y1 = y0 + 1 if y0 < SCENE_H else y0
+        if x1 <= x0 or y1 <= y0:
+            return
+        cuts = [x0]
+        for z0, z1 in self.dim_zones:  # na barra, escurece o ceu atras dos textos (sem perder o sol)
+            for zx in (z0, z1):
+                if x0 < zx < x1:
+                    cuts.append(zx)
+        cuts = sorted(set(cuts)) + [x1]
+        for a, b in zip(cuts, cuts[1:]):
+            mid = (a + b) / 2
+            col = mix(fill, "#12100e", 0.74) if any(z0 <= mid < z1 for z0, z1 in self.dim_zones) else fill
+            self.c.create_rectangle(SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1, fill=col, width=0, tags="bg")
+
+    def orb(self, cx, cy, r, fill):
+        dy = -r
+        while dy <= r:
+            w = round(math.sqrt(max(r * r - dy * dy, 0)) / 3) * 3
+            self.R(cx - w, cy + dy, w * 2, 3, fill)
+            dy += 3
+
+    def draw_backdrop(self):
+        c = self.c
+        c.delete("bg")
+        now = datetime.now()
+        h = self.hour_override if self.hour_override is not None else now.hour + now.minute / 60.0 + now.second / 3600.0
+        LW = self.lane_w
+        tiles = list(range(0, int(LW), LANE_W))
+        self.dim_zones = []
+        p = palette_at(h)
+        sky = p["sky"]
+        bands = 16
+        band = math.ceil((GROUND_Y - VIEW_TOP) / bands)
+        for i in range(bands):
+            t = i / (bands - 1) * (len(sky) - 1)
+            j = min(len(sky) - 2, int(t))
+            self.R(0, VIEW_TOP + i * band, LW, band + 1, mix(sky[j], sky[j + 1], t - j))
+        if p["stars"] > 0.02:
+            for off in tiles:
+                for k, (sx, sy) in enumerate(STARS):
+                    sz = 4 if k % 4 == 0 else 3
+                    self.R(off + sx, sy, sz, sz, mix(sky[0], "#e9e4d4", min(1, p["stars"])))
+
+        def arc(t):
+            return round(LW * 0.0667 + t * LW * 0.8667), round(GROUND_Y - 50 - math.sin(math.pi * t) * (GROUND_Y - VIEW_TOP - 84))
+
+        if 6 <= h <= 19.5:
+            t = (h - 6) / 13.5
+            sx, sy = arc(t)
+            low = min(1, (1 - math.sin(math.pi * t)) * 1.4)
+            col = mix("#fff0a0", "#ff9a3c", low)
+            self.orb(sx, sy, 39, mix(sky[1], col, 0.12))
+            self.orb(sx, sy, 27, mix(sky[1], col, 0.22))
+            self.orb(sx, sy, 15, col)
+            self.orb(sx, sy, 9, mix(col, "#ffffff", 0.55))
+        mt = (h - 19.5) / 10 if h >= 19.5 else (h + 4.5) / 10 if h < 5.5 else -1
+        if 0 <= mt <= 1:
+            mx, my = arc(mt)
+            self.orb(mx, my, 27, mix(sky[1], "#cfd8ff", 0.14))
+            for dx, dy, w in [(2, 0, 4), (1, 1, 6), (0, 2, 8), (0, 3, 8), (0, 4, 8), (0, 5, 8), (1, 6, 6), (2, 7, 4)]:
+                self.R(mx - 12 + dx * 3, my - 12 + dy * 3, w * 3, 3, "#efe3c2")
+            self.R(mx - 3, my - 3, 6, 6, "#d9cba6")
+            self.R(mx + 3, my + 6, 3, 3, "#d9cba6")
+        if p["cloud"] > 0.02:
+            cc = mix(sky[2], p["cloudc"], min(1, 0.9 * p["cloud"]))
+            for off in tiles:
+                for cx, cy, s in CLOUDS[:3]:
+                    cx += off
+                    self.R(cx + 12 * s, cy - 6, 24 * s, 6, cc)
+                    self.R(cx + 4 * s, cy, 42 * s, 6, cc)
+                    self.R(cx, cy + 6, 54 * s, 6, cc)
+                    self.R(cx + 8 * s, cy + 12, 36 * s, 3, cc)
+        far = mix(sky[3], p["hill"][0], 0.55)
+        near = mix(p["hill"][0], "#000000", 0.18)
+
+        def ridge(base, amp, f1, f2, ph, col):
+            for x in range(0, int(LW), 6):
+                hg = round((base + amp * math.sin(x / f1 + ph) + amp * 0.45 * math.sin(x / f2 + ph * 2)) / 3) * 3
+                self.R(x, GROUND_Y - hg, 6, hg + 1, col)
+
+        ridge(54, 11, 83, 37, 1, far)
+        ridge(30, 8, 57, 23, 4, near)
+        tc = mix(near, "#000000", 0.3)
+        for off in tiles:
+            for x, s in TREES:
+                x += off
+                self.R(x - 3, GROUND_Y - 6 * s, 6, 6 * s, tc)
+                self.R(x - 12 * s, GROUND_Y - 18 * s, 24 * s, 9 * s, tc)
+                self.R(x - 9 * s, GROUND_Y - 27 * s, 18 * s, 9 * s, tc)
+                self.R(x - 5 * s, GROUND_Y - 36 * s, 10 * s, 9 * s, tc)
+        self.R(0, GROUND_Y, LW, 4, p["grass"][0])
+        self.R(0, GROUND_Y + 4, LW, 3, p["grass"][1])
+        self.R(0, GROUND_Y + 7, LW, VIEW_TOP + VIEW_H - GROUND_Y - 7, "#3b2f28")
+        for x in range(14, int(LW), 47):
+            self.R(x, GROUND_Y + 12 + ((x * 7) % 5), 4, 3, "#4d3e34")
+        for x in range(8, int(LW), 31):
+            self.R(x, GROUND_Y - 3, 3, 3, p["tuft"])
+        if True:  # moldura do quadrado da cena
+            c.create_rectangle(self.sx, self.sy_, self.sx + self.scw, self.sy_ + self.sch, outline="#121110", width=1, tags="bg")
+        c.tag_lower("bg")
+        c.tag_lower("card")
+        if self.cfg["compact"]:
+            c.itemconfigure("bg", state="hidden")
+
+    # ---------- mascote ----------
+    def build_char(self, name, flip):
+        c = self.c
+        c.delete("char")
+        spr = self.sprite(name)
+        self.cur_sprite, self.cur_name, self.flip = spr, name, flip
+        s = self.cw / spr.vw
+        ox = self.cx0 + self.char_left
+        oy = self.cy0 + self.ctop
+        for n, rects in spr.frames.items():
+            for (x, y, w, h, col) in rects:
+                a = x - spr.vx
+                if flip:
+                    a = spr.vw - a - w
+                b = y - spr.vy
+                x0, x1 = round(ox + a * s), round(ox + (a + w) * s)
+                y0, y1 = round(oy + b * s), round(oy + (b + h) * s)
+                if x1 <= x0:
+                    x1 = x0 + 1
+                if y1 <= y0:
+                    y1 = y0 + 1
+                c.create_rectangle(x0, y0, x1, y1, fill=col, width=0, state="hidden", tags=("char", "cf%d" % n))
+        c.tag_raise("char")
+        c.tag_raise("bubble")
+        if self.cfg["compact"]:
+            c.itemconfigure("char", state="hidden")
+
+    def play_timeline(self):
+        if self.anim_job:
+            self.root.after_cancel(self.anim_job)
+            self.anim_job = None
+        spr = self.cur_sprite
+        if not spr:
+            return
+        self.cur_idx = 0
+        self.shown = set()
+        name = self.cur_name
+        self.step_anim(name)
+
+    def step_anim(self, name):
+        if name != self.cur_name or not self.cur_sprite:
+            return
+        spr = self.cur_sprite
+        tl = spr.timeline
+        i = self.cur_idx % len(tl)
+        pct, vis = tl[i]
+        if not self.cfg["compact"]:
+            for n in self.shown - vis:
+                self.c.itemconfigure("cf%d" % n, state="hidden")
+            for n in vis - self.shown:
+                self.c.itemconfigure("cf%d" % n, state="normal")
+        self.shown = set(vis)
+        nxt = tl[i + 1][0] if i + 1 < len(tl) else 100.0
+        ms = max(30, int((nxt - pct) / 100.0 * spr.duration * 1000))
+        self.cur_idx = i + 1
+        self.anim_job = self.root.after(ms, lambda: self.step_anim(name))
+
+    def show(self, name, flip=False):
+        self.build_char(name, flip)
+        self.play_timeline()
+        # agenda a troca de variante de idle quando completar 1-2 loops
+        if self.idle_job:
+            self.root.after_cancel(self.idle_job)
+            self.idle_job = None
+        if name in IDLE_VARIANTS:
+            loops = 1 + random.randint(0, 1)
+            self.idle_job = self.root.after(int(self.cur_sprite.duration * 1000 * loops), self.next_idle)
+
+    def choose_idle(self, exclude=None):
+        opts = [(n, w) for n, w in IDLE_VARIANTS.items() if n != exclude]
+        pick = random.random() * sum(w for _, w in opts)
+        for n, w in opts:
+            if pick < w:
+                return n
+            pick -= w
+        return opts[-1][0]
+
+    def next_idle(self):
+        self.idle_job = None
+        if self.state == "idle" and not self.walk_job and not self.quip_gag:
+            self.show(self.choose_idle(self.cur_name))
+
+    quip_gag = False
+
+    def show_state(self, s):
+        self.show(self.choose_idle() if s == "idle" else s)
+
+    def set_state(self, s, force=False):
+        if s == self.state and not force:
+            return
+        prev = self.state
+        self.cancel_walk()
+        self.state = s
+        self.quip_gag = False
+        if s != "idle":
+            self.place(CENTER_X)
+        if prev == "asleep" and s not in ("asleep",):
+            # acorda com a saudacao antes da atividade
+            self.show("greeting")
+            dur = self.sprite("greeting").duration
+            self.root.after(int(dur * 1000), lambda: self.state == s and self.show_state(s))
+        else:
+            self.show_state(s)
+        if s not in ("idle", "asleep", "done") and not self.busy_since:
+            self.busy_since = time.time()
+        if s in ("idle", "asleep", "done"):
+            self.busy_since = 0.0
+        self.last_walk = time.time()
+        self.draw_status()
+        self.draw_bubble()
+
+    def place(self, lane_x):
+        nl = self.px(lane_x)
+        dx = nl - self.char_left
+        self.char_left = nl
+        self.x = lane_x
+        if dx:
+            self.c.move("char", dx, 0)
+
+    def cancel_walk(self):
+        if self.walk_job:
+            self.root.after_cancel(self.walk_job)
+            self.walk_job = None
+
+    def walk_to(self, to):
+        self.cancel_walk()
+        ms = abs(to - self.x) / WALK_SPEED * 1000
+        self.last_walk = time.time()
+        self.show("walking", to < self.x)
+        start_left, end_left = self.char_left, self.px(to)
+        t0 = time.time()
+        self.draw_status("Passeando")
+
+        def step():
+            if self.state != "idle":
+                self.walk_job = None
+                return
+            f = min(1.0, (time.time() - t0) * 1000 / max(ms, 1))
+            cur = start_left + (end_left - start_left) * f
+            self.c.move("char", cur - self.char_left, 0)
+            self.char_left = cur
+            self.draw_bubble()
+            if f >= 1.0:
+                self.x = to
+                self.walk_job = None
+                self.show_state("idle")
+                self.draw_status()
+                return
+            self.walk_job = self.root.after(40, step)
+
+        step()
+
+    def play_gag(self):
+        if self.state not in ("idle",) or self.w.get("busy"):
+            return
+        key, say = random.choice(GAGS)
+        name = "gag-" + key
+        spr = self.sprite(name)
+        self.cancel_walk()
+        self.quip_gag = True
+        self.show(name)
+        self.quip = say
+        self.draw_bubble()
+        self.draw_status("")
+
+        def done():
+            self.quip, self.quip_gag = "", False
+            self.draw_bubble()
+            if self.state == "idle":
+                self.show_state("idle")
+                self.draw_status()
+            self.last_walk = time.time()
+
+        self.walk_job = self.root.after(int(spr.duration * 1000) + 200, lambda: (setattr(self, "walk_job", None), done()))
+
+    # ---------- balao de fala ----------
+    def draw_bubble(self):
+        c = self.c
+        c.delete("bubble")
+        txt = self.w.get("action") if self.w.get("busy") else ""
+        txt = txt or self.quip
+        if self.mode == "bar":  # na barra o texto fica na 2a linha, sem balao
+            if txt != self._line2:
+                self._line2 = txt
+                self.draw_status()
+            return
+        if self.cfg["compact"]:
+            return
+        if not txt:
+            return
+        SCENE_X, SCENE_Y, SCENE_W = self.sx, self.sy_, self.scw
+        cx = SCENE_X + self.char_left + 64
+        on_left = (cx - SCENE_X) > 159
+        avail = (cx - SCENE_X if on_left else SCENE_W - (cx - SCENE_X)) - 54
+        maxw = max(90, min(250, avail)) - 16
+        # quebra em ate 2 linhas
+        words, lines, cur = txt.split(), [], ""
+        for wd in words:
+            t = (cur + " " + wd).strip()
+            if self.f_mono.measure(t) <= maxw or not cur:
+                cur = t
+            else:
+                lines.append(cur)
+                cur = wd
+        lines.append(cur)
+        lines = lines[:2]
+        if len(lines) == 2 and self.f_mono.measure(lines[1]) > maxw:
+            while lines[1] and self.f_mono.measure(lines[1] + "...") > maxw:
+                lines[1] = lines[1][:-1]
+            lines[1] += "..."
+        if self.f_mono.measure(lines[0]) > maxw:
+            while lines[0] and self.f_mono.measure(lines[0] + "...") > maxw:
+                lines[0] = lines[0][:-1]
+            lines[0] += "..."
+        w = max(self.f_mono.measure(l) for l in lines) + 16
+        h = 13 * len(lines) + 6
+        left = max(12, cx - SCENE_X - 42 - w) if on_left else min(SCENE_W - w - 12, cx - SCENE_X + 42)
+        x0, y0 = SCENE_X + left, SCENE_Y + 36
+        x1, y1 = x0 + w, y0 + h
+        n = 3
+        pts = [x0, y0 + n, x0 + n, y0 + n, x0 + n, y0, x1 - n, y0, x1 - n, y0 + n, x1, y0 + n, x1, y1 - n,
+               x1 - n, y1 - n, x1 - n, y1, x0 + n, y1, x0 + n, y1 - n, x0, y1 - n]
+        c.create_polygon(pts, fill="#fffdf5", outline="", tags="bubble")
+        if on_left:
+            c.create_rectangle(x1, y0 + 8, x1 + 3, y0 + 11, fill="#fffdf5", width=0, tags="bubble")
+            c.create_rectangle(x1 + 3, y0 + 8, x1 + 6, y0 + 11, fill="#fffdf5", width=0, tags="bubble")
+        else:
+            c.create_rectangle(x0 - 3, y0 + 8, x0, y0 + 11, fill="#fffdf5", width=0, tags="bubble")
+            c.create_rectangle(x0 - 6, y0 + 8, x0 - 3, y0 + 11, fill="#fffdf5", width=0, tags="bubble")
+        for i, ln in enumerate(lines):
+            c.create_text(x0 + 8, y0 + 3 + i * 13 + 6, text=ln, anchor="w", fill="#1f1d1b", font=self.f_mono, tags="bubble")
+        c.tag_raise("bubble")
+
+    # ---------- linha de status + uso ----------
+    def usage_segments(self):
+        now = datetime.now(timezone.utc)
+        segs = []
+        w5 = cb.window_of(self.data, "five_hour")
+        w7 = cb.window_of(self.data, "seven_day")
+        if w5:
+            live = bool(w5[1] and w5[1] > now)
+            segs.append(("5h", w5[0] if live else 0, cb.fmt_dur(w5[1] - now) if live and w5[1] else "-", True))
+        elif self.local:
+            L = self.local
+            pct = min(L["used"] / L["limit"], 1.0) * 100
+            segs.append(("5h", pct, cb.fmt_dur(L["reset"] - now) if L["active"] and L["reset"] else "-", False))
+        if w7:
+            segs.append(("7d", w7[0], cb.fmt_dur(w7[1] - now) if w7[1] else "-", True))
+        elif self.local:
+            lim = max(int(self.cfg.get("week_limit") or 0), 1)
+            segs.append(("7d", min(self.local["week"] / lim, 1.0) * 100, "", False))
+        return segs
+
+    def seg_color(self, pct):
+        return "#ef6a5a" if pct >= 90 else "#f0b35c" if pct >= 70 else ORANGE
+
+    def short_dur(self, s):
+        m = re.match(r"(?:(\d+)d )?(?:(\d+)h)?(?:(\d+)m)?", s)
+        if not m or not s or s == "-":
+            return s
+        d, h, mi = (int(x) if x else 0 for x in m.groups())
+        return "%dd" % d if d else "%dh" % h if h else "%dm" % mi
+
+    def fit(self, text, font, maxw):
+        if maxw <= 0:
+            return ""
+        if font.measure(text) <= maxw:
+            return text
+        while text and font.measure(text + "…") > maxw:
+            text = text[:-1]
+        return text + "…"
+
+    def draw_bar_info(self, label=None):
+        """Barra horizontal: [cena+mascote] [projeto/estado/acao] [tarefas] [5h] [7d]."""
+        c = self.c
+        c.delete("status")
+        c.delete("top")
+        c.delete("shade")
+        W = self.win_w
+        w = self.w
+        rows, head, weeks = self.panel_rows()
+        blocks = []
+        if rows:
+            r = rows[0]
+            blocks.append(("Sessão (5h)", r[1], r[2], r[3]))
+        if weeks:
+            r = weeks[0]
+            blocks.append(("Semana (7d)", r[1], r[2], r[3]))
+        xr = W - 10
+        for title, sub, pct, right in reversed(blocks):
+            xl = xr - BLOCK_W
+            col = self.seg_color(pct * 100)
+            c.create_text(xl, 7, text=title, anchor="nw", fill=FG2, font=self.f_small, tags="status")
+            c.create_text(xr, 6, text=right, anchor="ne", fill=col if pct >= 0.7 else "#d9d3ca", font=self.f_b, tags="status")
+            c.create_rectangle(xl, 27, xr, 34, fill=TRACK, width=0, tags="status")
+            if pct:
+                c.create_rectangle(xl, 27, xl + (xr - xl) * min(pct, 1), 34, fill=col, width=0, tags="status")
+            c.create_text(xl, 39, text=self.fit(sub, self.f_small, BLOCK_W), anchor="nw", fill=FG3, font=self.f_small, tags="status")
+            xr = xl - 16
+        x0 = self.cx0 + self.carea_w + 14
+        limit = xr - 4  # texto do meio vai ate o primeiro bloco de uso
+        # linha 1: projeto (ou fichas das sessoes) + estado
+        y1 = 19
+        sessions = w.get("sessions") or []
+        x = x0
+        live = self.state not in ("idle", "asleep")
+        c.create_oval(x, y1 - 4, x + 9, y1 + 5, outline=ORANGE, fill=ORANGE if live else "", tags="status")
+        x += 16
+        if len(sessions) > 1:
+            for s in sessions:
+                col = {"busy": ORANGE, "wait": "#f0b35c", "done": "#7bc47f"}.get(s["st"], "#6b645b")
+                if x + 40 > limit:
+                    break
+                c.create_rectangle(x, y1 - 2, x + 5, y1 + 3, fill=col, width=0, tags="status")
+                tid = c.create_text(x + 9, y1, text=s["name"], anchor="w", fill=self.proj_color(s["name"]), font=self.f_mono_s, tags="status")
+                x = c.bbox(tid)[2] + 10
+        else:
+            pname = w.get("project", "Claude")
+            tid = c.create_text(x, y1, text=self.fit(pname, self.f_b, 180), anchor="w", fill=self.proj_color(pname), font=self.f_b, tags="status")
+            x = c.bbox(tid)[2] + 8
+        lab = label if label is not None else LABELS.get(self.state, "")
+        if lab:
+            c.create_text(x, y1, text=self.fit("· " + lab, self.f_status, limit - x), anchor="w", fill=FG, font=self.f_status, tags="status")
+        # tarefas (celulas) no fim da regiao do meio
+        t = w.get("tasks")
+        task_w = 0
+        if t and t.get("total"):
+            cells = min(t["total"], 10)
+            filled = round(t["done"] / t["total"] * cells)
+            txt = "%d/%d" % (t["done"], t["total"])
+            tx = limit
+            c.create_text(tx, 40, text=txt, anchor="e", fill=FG2, font=self.f_mono_s, tags="status")
+            tx -= self.f_mono_s.measure(txt) + 8
+            for k in range(cells - 1, -1, -1):
+                col = ORANGE if k < filled else ("#f2b49f" if k == filled and t["done"] < t["total"] else "#3a3530")
+                c.create_rectangle(tx - 6, 36, tx, 44, fill=col, width=0, tags="status")
+                tx -= 8
+            task_w = limit - tx + 6
+        # linha 2: acao atual / fala / fonte
+        y2 = 40
+        action = w.get("action") if w.get("busy") else ""
+        text = action or self.quip
+        if text:
+            c.create_text(x0 + 16, y2, text=self.fit(text, self.f_mono, limit - x0 - 16 - task_w), anchor="w", fill=FG2, font=self.f_mono, tags="status")
+        else:
+            src = ("API" + (" · %s" % self.api_time.strftime("%H:%M") if self.api_time else "")) if self.data else "estimativa · API: %s" % (self.status or "aguardando")
+            if self.plan:
+                src += " · plano " + self.plan
+            c.create_text(x0 + 16, y2, text=self.fit(src, self.f_small, limit - x0 - 16 - task_w), anchor="w", fill=FG3, font=self.f_small, tags="status")
+
+    def draw_status(self, label=None):
+        if self.mode == "bar":
+            return self.draw_bar_info(label)
+        c = self.c
+        c.delete("status")
+        y = self.status_y + 9
+        live = self.state not in ("idle", "asleep")
+        c.create_oval(PAD + 2, y - 4, PAD + 11, y + 5, outline=ORANGE, fill=ORANGE if live else "", width=2 if False else 1, tags="status")
+        c.create_text(PAD + 19, y, text="Claude", anchor="w", fill=FG, font=self.f_b, tags="status")
+        x_label = PAD + 19 + self.f_b.measure("Claude") + 7
+        # uso (da direita para a esquerda)
+        segs = self.usage_segments()
+        x = CARD_W - PAD - 2
+        for name, pct, rst, real in reversed(segs):
+            txt_r = self.short_dur(rst)
+            parts = [(name, self.f_use, FG3), (" %.0f%%%s" % (pct, "" if real else "~"), self.f_useb, "#d9d3ca"), ((" " + txt_r) if txt_r else "", self.f_use, FG3)]
+            total_w = sum(f.measure(t) for t, f, _ in parts)
+            x0 = x - total_w
+            xx = x0
+            for t, f, col in parts:
+                if t:
+                    c.create_text(xx, y - 2, text=t, anchor="w", fill=self.seg_color(pct) if f is self.f_useb and pct >= 70 else col, font=f, tags="status")
+                xx += f.measure(t)
+            c.create_rectangle(x0, y + 7, x, y + 9, fill=TRACK, width=0, tags="status")
+            c.create_rectangle(x0, y + 7, x0 + (x - x0) * min(pct, 100) / 100.0, y + 9, fill=self.seg_color(pct), width=0, tags="status")
+            x = x0 - 8
+        lab = label if label is not None else LABELS.get(self.state, "")
+        maxw = x - 6 - x_label
+        while lab and self.f_status.measure(lab) > maxw:
+            lab = lab[:-1]
+        c.create_text(x_label, y, text=lab, anchor="w", fill=FG2, font=self.f_status, tags="status")
+
+    # ---------- painel de uso expandido ----------
+    def panel_rows(self):
+        now = datetime.now(timezone.utc)
+        rows = []
+        w5 = cb.window_of(self.data, "five_hour")
+        if w5:
+            pct, rst = w5[0] / 100.0, w5[1]
+            sub = cb.reset_text(rst, now, "Redefine") if rst and rst > now else "Sem sessão ativa"
+            rows.append(("Sessão atual", sub, pct, "%.0f%% usado" % w5[0]))
+        elif self.local:
+            L = self.local
+            pct = min(L["used"] / L["limit"], 1.0)
+            sub = cb.reset_text(L["reset"], now, "Redefine") if L["active"] and L["reset"] else "Sem sessão ativa"
+            rows.append(("Sessão atual", sub, pct, "%.0f%%~ usado" % (pct * 100)))
+        head = "Limites semanais"
+        weeks = []
+        specs = (("seven_day", "Todos os modelos"), ("seven_day_sonnet", "Somente Sonnet"),
+                 ("seven_day_opus", "Somente Opus"), ("seven_day_oauth_apps", "Apps conectados"))
+        for key, label in specs:
+            w = cb.window_of(self.data, key)
+            if w:
+                sub = cb.reset_text(w[1], now, "Reinicia", force_day=True) if w[1] else ""
+                weeks.append((label, sub, w[0] / 100.0, "%.0f%% usado" % w[0]))
+        if not weeks and self.local:
+            lim = max(int(self.cfg.get("week_limit") or 0), 1)
+            pct = min(self.local["week"] / lim, 1.0)
+            weeks.append(("Todos os modelos", "estimativa · %s tokens" % cb.fmt_tok(self.local["week"]), pct, "%.0f%%~ usado" % (pct * 100)))
+        return rows, head, weeks
+
+    def panel_height(self):
+        rows, head, weeks = self.panel_rows()
+        return 6 + 46 * len(rows) + 24 + 46 * len(weeks) + 22
+
+    def draw_panel(self):
+        c = self.c
+        rows, head, weeks = self.panel_rows()
+        y = self.status_y + 30
+        ox = (self.win_w - CARD_W) if self.mode == "bar" else 0  # na barra o painel fica sob o uso, a direita
+        c.create_line(PAD + ox, y - 4, CARD_W - PAD + ox, y - 4, fill="#3a3530", tags="card")
+
+        def row(y, label, sub, pct, right):
+            c.create_text(PAD + ox, y + 4, text=label, anchor="nw", fill=FG, font=self.f_row, tags="card")
+            c.create_text(PAD + ox, y + 24, text=sub, anchor="nw", fill=FG3, font=self.f_small, tags="card")
+            bx0, bx1 = 152 + ox, CARD_W - 90 + ox
+            c.create_rectangle(bx0, y + 15, bx1, y + 22, fill=BLUE_TRACK, width=0, tags="card")
+            if pct:
+                c.create_rectangle(bx0, y + 15, bx0 + (bx1 - bx0) * min(pct, 1), y + 22, fill=self.seg_color(pct * 100), width=0, tags="card")
+            c.create_text(CARD_W - PAD + ox, y + 12, text=right, anchor="ne", fill=FG2, font=self.f_row, tags="card")
+
+        for r in rows:
+            row(y, *r)
+            y += 46
+        c.create_text(PAD + ox, y + 4, text=head, anchor="nw", fill=FG, font=self.f_head, tags="card")
+        y += 24
+        for r in weeks:
+            row(y, *r)
+            y += 46
+        src = ("API" + (" · %s" % self.api_time.strftime("%H:%M:%S") if self.api_time else "")) if self.data else "estimativa · API: %s" % (self.status or "aguardando")
+        if self.plan:
+            src += " · plano " + self.plan
+        c.create_text(PAD + ox, y + 2, text=src, anchor="nw", fill=FG3, font=self.f_small, tags="card")
+
+    # ---------- dados ----------
+    def refresh_usage(self, force=False):
+        if self.usage_busy:
+            return
+        self.usage_busy = True
+        threading.Thread(target=self.work_usage, args=(force,), daemon=True).start()
+
+    def work_usage(self, force):
+        try:
+            self.local = cb.local_estimate(int(self.cfg["limit"]))
+            self.err = ""
+        except Exception as ex:  # noqa: BLE001
+            self.err = str(ex)
+        if force or time.time() - self.last_api >= 60:
+            self.last_api = time.time()
+            try:
+                self.data, self.status, self.plan = cb.fetch_api()
+                if self.data:
+                    self.api_time = datetime.now()
+            except Exception as ex:  # noqa: BLE001
+                self.data, self.status = None, str(ex)
+        self.usage_busy = False
+        try:
+            self.root.after(0, self.after_usage)
+        except (tk.TclError, RuntimeError):
+            pass
+
+    def after_usage(self):
+        self.draw_status()
+        if self.cfg["expanded"]:
+            self.draw_card()
+
+    def poll(self):
+        def work():
+            try:
+                self.watcher.scan()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                self.root.after(0, self.apply_watch)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(2000, self.poll)
+
+    def apply_watch(self):
+        old = self.w
+        self.w = dict(self.watcher.result)
+        s = self.w["state"]
+        if s != self.state:
+            self.set_state(s)
+        if (old.get("project"), old.get("sessions"), old.get("tasks")) != (self.w.get("project"), self.w.get("sessions"), self.w.get("tasks")):
+            self.draw_top()
+        if old.get("action") != self.w.get("action") or old.get("busy") != self.w.get("busy"):
+            self.draw_bubble()
+
+    # ---------- timers ----------
+    def tick_1s(self):
+        if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action")
+                and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"]):
+            to = round(MIN_X + random.random() * (MAX_X - MIN_X))
+            if abs(to - self.x) < 45:
+                to = MIN_X if self.x > (MIN_X + MAX_X) / 2 else MAX_X
+            self.walk_to(to)
+        self.root.after(1000, self.tick_1s)
+
+    def tick_gag(self):
+        if (self.cfg["gags"] and self.state == "idle" and not self.walk_job and not self.quip
+                and not self.w.get("action") and not self.cfg["compact"]):
+            if random.random() < 0.35:
+                self.play_gag()
+            elif random.random() < 0.25:
+                self.quip = random.choice(QUIPS)
+                self.draw_bubble()
+
+                def clear():
+                    self.quip = ""
+                    self.draw_bubble()
+
+                self.root.after(4000, clear)
+        self.root.after(12000, self.tick_gag)
+
+    def tick_minute(self):
+        if self.hour_override is None:
+            self.refresh_scene()
+        self.refresh_usage()
+        self.root.after(30000, self.tick_minute)
+
+
+if __name__ == "__main__":
+    Pet().root.mainloop()

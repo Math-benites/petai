@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.exe
+*.dll
+*.log
+.claude/
+.env
