@@ -557,7 +557,12 @@ class MiniSprite:
                     a = self.spr.vw - a - w
                 x0, x1 = round(ox + a * s), round(ox + (a + w) * s)
                 y0, y1 = round(oy + b * s), round(oy + (b + h) * s)
-                c.create_rectangle(x0, y0, max(x1, x0 + 1), max(y1, y0 + 1), fill=col, width=0, state="hidden",
+                ap = self.app  # nada desenhado fora da cena (Zzz, chapeu, bracos levantados)
+                x0, x1 = max(x0, ap.sx), min(max(x1, x0 + 1), ap.sx + ap.scw)
+                y0, y1 = max(y0, ap.sy_), min(max(y1, y0 + 1), ap.sy_ + ap.sch)
+                if x1 <= x0 or y1 <= y0:
+                    continue
+                c.create_rectangle(x0, y0, x1, y1, fill=col, width=0, state="hidden",
                                    tags=(layer, self.tag, "%sf%d" % (self.tag, n)))
         self.step()
 
@@ -870,6 +875,7 @@ class Pet:
         self.booting, self.boot_t0 = False, 0.0
         self.hidden = False
         self.bar_f = 1.0
+        self.bar_u = max(1.0, min(2.5, float(self.cfg.get("bar_u") or 1.0)))  # escala vertical da barra
         self.x = CENTER_X
         self.claude_on = claude_logged_in()
         self.codex_on = bool(self.cfg.get("codex", True)) and codex_logged_in()
@@ -935,7 +941,7 @@ class Pet:
         self.menu = tk.Menu(r, tearoff=0)
         self.menu.add_command(label="Alternar barra / cartão", command=self.toggle_mode)
         self.menu.add_command(label="Painel de uso (clique no uso)", command=self.toggle_expand)
-        self.menu.add_command(label="Restaurar largura da barra (arraste a borda direita)", command=self.reset_bar_width)
+        self.menu.add_command(label="Restaurar tamanho da barra (arraste as bordas direita/inferior)", command=self.reset_bar_width)
         self.menu.add_command(label="Modo compacto", command=self.toggle_compact)
         self.menu.add_command(label="Prévia do dia (sol passando)", command=self.preview_day)
         self.menu.add_command(label="Tocar uma piada", command=self.play_gag)
@@ -1011,7 +1017,7 @@ class Pet:
             self.bar_f = f
             self.sx, self.sy_, self.scw, self.sch = 6, 4, area + hz, round((BAR_H - 8) * f)
             self.cx0, self.cy0, self.carea_w, char_h = 6, 4, area, round((BAR_H - 8) * f)
-            self.base_h = BAR_H
+            self.base_h = self.bar_hh()
             self.K = self.SYs = self.sch / VIEW_H  # escala uniforme: o quadrado alarga sem deformar o sol
             self.lane_w = self.scw / self.K
         else:
@@ -1032,6 +1038,8 @@ class Pet:
         """Posicao esquerda do mascote dentro da cena para uma coordenada de pista."""
         if self.mode == "bar":
             return (lane_x - MIN_X) / (MAX_X - MIN_X) * (self.carea_w - self.cw)
+        if self.codex_on:  # cartao com Codex: Claude fica na metade esquerda, o parceiro na direita
+            return 2 + (lane_x - MIN_X) / (MAX_X - MIN_X) * 58
         return lane_x * self.K
 
     def initial_pos(self):
@@ -1307,14 +1315,18 @@ class Pet:
         self.root.destroy()
 
     # ---------- interacao ----------
-    def in_grip(self, x):
-        return self.mode == "bar" and x >= self.win_w - GRIP
+    def grip_zone(self, x, y):
+        """Alcas de redimensionar na barra: 'w' borda direita, 'h' borda inferior, 'wh' canto."""
+        if self.mode != "bar":
+            return ""
+        return ("w" if x >= self.win_w - GRIP else "") + ("h" if y >= self.height - GRIP else "")
 
     def on_motion(self, e):
-        self.c.configure(cursor="sb_h_double_arrow" if self.in_grip(e.x) else "")
+        z = self.grip_zone(e.x, e.y)
+        self.c.configure(cursor={"w": "sb_h_double_arrow", "h": "sb_v_double_arrow", "wh": "size_nw_se"}.get(z, ""))
 
     def set_bar_width(self, w):
-        """Redimensiona a barra na horizontal (a borda esquerda fica parada). O valor salvo exclui a cena/ajudantes."""
+        """Redimensiona so a largura (a borda esquerda fica parada). O valor salvo exclui a cena/ajudantes."""
         base_cur = int(self.cfg.get("bar_w") or min(self.sw - 24, 900))
         off = self.win_w - base_cur
         min_w = self.sx + self.scw + 140 + 2 * BLOCK_W + 46
@@ -1328,18 +1340,43 @@ class Pet:
         r.geometry("%dx%d+%d+%d" % (w, self.height, r.winfo_x(), r.winfo_y()))
         self.draw_card()
 
+    def resize_bar(self, w, h):
+        """Largura e altura. Altura = escala da cena, dos mascotes e das linhas (o texto fica centralizado)."""
+        panel = self.panel_height() if self.cfg["expanded"] else 0
+        base_rows = BAR_H + (CX_H_BAR if self.codex_on else 0)
+        umax = max(1.0, min(2.5, (self.vh - 80 - panel) / base_rows))
+        u = round(max(1.0, min(umax, (h - panel) / base_rows)), 2)
+        if u == self.bar_u:
+            if w:
+                self.set_bar_width(w)
+            return
+        self.bar_u = u
+        self.cfg["bar_u"] = u
+        f = self.bar_scale()
+        area, zone = int(132 * f), self.helper_zone + self.cx_zone()
+        min_w = 6 + area + zone + 140 + 2 * BLOCK_W + 46
+        keep_w = int(max(min_w, min(w or self.win_w, self.vw - 20)))
+        self.cfg["bar_w"] = keep_w - zone - int(132 * (f - 1))
+        self.relayout()
+
     def reset_bar_width(self):
         self.cfg["bar_w"] = 0
-        self.set_layout()
-        self.c.configure(width=self.win_w)
-        r = self.root
-        r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, r.winfo_x(), r.winfo_y()))
-        self.draw_card()
+        self.cfg["bar_u"] = self.bar_u = 1.0
+        self.relayout()
         self.save()
 
+    def apply_resize(self, r, e):
+        w = r[2] + e.x_root - r[0] if "w" in r[4] else None
+        h = r[3] + e.y_root - r[1] if "h" in r[4] else None
+        if h is None:
+            self.set_bar_width(w)
+        else:
+            self.resize_bar(w, h)
+
     def on_down(self, e):
-        if self.in_grip(e.x):
-            self.rsz, self.drag, self.rsz_t = (e.x_root, self.win_w), None, 0.0
+        z = self.grip_zone(e.x, e.y)
+        if z:
+            self.rsz, self.drag, self.rsz_t = (e.x_root, e.y_root, self.win_w, self.height, z), None, 0.0
             return
         self.rsz = None
         self.drag = (e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y())
@@ -1347,10 +1384,11 @@ class Pet:
         self.moved = False
 
     def on_move(self, e):
-        if getattr(self, "rsz", None):
-            if time.time() - self.rsz_t > 0.03:  # limita o redesenho durante o arrasto
+        r = getattr(self, "rsz", None)
+        if r:
+            if time.time() - self.rsz_t > (0.03 if r[4] == "w" else 0.15):  # altura redesenha o cenario: mais espacado
                 self.rsz_t = time.time()
-                self.set_bar_width(self.rsz[1] + e.x_root - self.rsz[0])
+                self.apply_resize(r, e)
             return
         if not self.drag:
             return
@@ -1361,7 +1399,7 @@ class Pet:
 
     def on_up(self, e):
         if getattr(self, "rsz", None):
-            self.set_bar_width(self.rsz[1] + e.x_root - self.rsz[0])
+            self.apply_resize(self.rsz, e)
             self.rsz = None
             self.save()
             return
@@ -1369,13 +1407,13 @@ class Pet:
             self.save()
             return
         # botao de minimizar (canto superior direito)
-        if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= BAR_H) or (self.mode != "bar" and e.x >= CARD_W - 24 and e.y <= 24):
+        if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= CARD_W - 24 and e.y <= 24):
             return self.hide_to_tray()
         # clique simples
         if self.in_char(e.x, e.y):
             self.poke()
         elif self.mode == "bar":
-            if e.y <= BAR_H and e.x > self.win_w - 2 * (BLOCK_W + 14) - 10:
+            if e.y <= self.bar_hh() and e.x > self.win_w - 2 * (BLOCK_W + 14) - 10:
                 self.toggle_expand()
         elif STATUS_Y - 4 <= e.y <= STATUS_Y + 24 and e.x > CARD_W * 0.45:
             self.toggle_expand()
@@ -1439,8 +1477,8 @@ class Pet:
         c = self.c
         c.delete("card")
         panel_h = self.panel_height() if self.cfg["expanded"] else 0
-        self.status_y = BAR_H - 26
-        total = BAR_H + self.cx_height() + panel_h
+        self.status_y = self.bar_hh() - 26
+        total = self.bar_hh() + self.cx_height() + panel_h
         self.resize(total)
         W, H = self.win_w, total
         bands = 12
@@ -1451,8 +1489,9 @@ class Pet:
         c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags=("card", "border"))
         self._border_col = None
         c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
-        for i in range(3):  # alca de redimensionar (borda direita)
+        for i in range(3):  # alcas de redimensionar: borda direita (largura) e borda inferior (altura)
             c.create_rectangle(W - 5, H // 2 - 7 + i * 5, W - 3, H // 2 - 5 + i * 5, fill="#6a645b", width=0, tags="card")
+            c.create_rectangle(W // 2 - 7 + i * 5, H - 5, W // 2 - 5 + i * 5, H - 3, fill="#6a645b", width=0, tags="card")
         c.tag_lower("card")
         self.draw_status()
         if self.cfg["expanded"]:
@@ -2150,6 +2189,9 @@ class Pet:
                     x1 = x0 + 1
                 if y1 <= y0:
                     y1 = y0 + 1
+                y0, y1 = max(y0, self.sy_), min(y1, self.sy_ + self.sch)  # nada fora da cena (Zzz, chapeu)
+                if y1 <= y0:
+                    continue
                 c.create_rectangle(x0, y0, x1, y1, fill=col, width=0, state="hidden", tags=("char", "cf%d" % n))
         c.tag_raise("char")
         c.tag_raise("bubble")
@@ -2596,6 +2638,9 @@ class Pet:
     def draw_status(self, label=None):
         if self.mode == "bar":
             self.draw_bar_info(label)
+            dy = (self.bar_hh() - BAR_H) / 2.0
+            if dy:
+                self.c.move("status", 0, dy)
             return self.draw_codex()
         c = self.c
         c.delete("status")
@@ -2827,9 +2872,13 @@ class Pet:
 
     def bar_scale(self):
         """Fator de ampliacao da cena na barra: 1 sem Codex; com Codex, altura total das duas linhas."""
-        if not (self.codex_on and self.mode == "bar"):
+        if self.mode != "bar":
             return 1.0
-        return (BAR_H - 8 + CX_H_BAR) / (BAR_H - 8)
+        return (self.bar_hh() + self.cx_height() - 8) / (BAR_H - 8)
+
+    def bar_hh(self):
+        """Altura da linha do Claude na barra (cresce com o redimensionamento)."""
+        return round(BAR_H * self.bar_u) if self.mode == "bar" else BAR_H
 
     def bd_visible(self):
         return bool(self.codex_on and not (self.mode != "bar" and self.cfg["compact"]))
@@ -2837,8 +2886,8 @@ class Pet:
     def bd_geom(self):
         if self.mode == "bar":
             return self.sx + self.carea_w + 4, self.cw
-        w = self.cw * 0.55
-        return self.sx + self.scw - w - 6, w
+        w = self.cw * 0.9
+        return self.sx + self.scw - w - 4, w
 
     def bsprite(self, name):
         s = self.bsprites.get(name)
@@ -2968,11 +3017,11 @@ class Pet:
     def cx_height(self):
         if not self.codex_on:
             return 0
-        return CX_H_BAR if self.mode == "bar" else CX_H_CARD
+        return round(CX_H_BAR * self.bar_u) if self.mode == "bar" else CX_H_CARD
 
     def cx_y0(self):
         if self.mode == "bar":
-            return BAR_H
+            return self.bar_hh()
         return 36 if self.cfg["compact"] else BASE_H
 
     def cx_working(self):
@@ -3055,6 +3104,10 @@ class Pet:
                 c.create_rectangle(x0, yc + 7, x0 + (x - x0) * b["pct"], yc + 9, fill=CX_BLUE, width=0, tags="cx")
                 x = x0 - 8
             c.create_text(x_label, yc, text=self.fit(lab, self.f_status, x - 6 - x_label), anchor="w", fill=FG2, font=self.f_status, tags="cx")
+        if self.mode == "bar":
+            dy = (h - CX_H_BAR) / 2.0
+            if dy:
+                c.move("cx", 0, dy)
 
     def cx_refresh_async(self):
         if self.cx_busy or not self.codex_on:
