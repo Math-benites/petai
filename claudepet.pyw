@@ -22,6 +22,7 @@ from tkinter import simpledialog
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
+import tray  # noqa: E402  (icone na bandeja do Windows, so ctypes)
 
 ASSETS = HERE / "pet-assets"
 PROJ = cb.PROJ
@@ -66,6 +67,40 @@ GAGS = [("coffee", "Café. Sempre café."), ("deploy", "Deploy em produção..."
         ("prompt", "Pensando muito..."), ("robot", "Olá, colega IA"), ("nap", "Ajustando a mim mesmo...")]
 QUIPS = ["*se espreguiça*", "Pronto quando você estiver", "Bom dia pra programar", "Hmm...", "Algum bug hoje?",
          "Hora do lanche?", "Ainda aqui!", "Testes passam? Provavelmente."]
+
+
+SHOW_FLAG = CFG_DIR / "show.flag"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_NAME = "ClaudePet"
+
+
+def autostart_enabled():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            winreg.QueryValueEx(k, RUN_NAME)
+        return True
+    except OSError:
+        return False
+
+
+def set_autostart(on):
+    """Liga/desliga a inicializacao com o Windows (HKCU, so para este usuario). Acionado pelo usuario no menu."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            if on:
+                exe = Path(sys.executable)
+                if exe.name.lower() == "python.exe":
+                    exe = exe.with_name("pythonw.exe")
+                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, '"%s" "%s"' % (exe, Path(__file__).resolve()))
+            else:
+                try:
+                    winreg.DeleteValue(k, RUN_NAME)
+                except OSError:
+                    pass
+    except OSError:
+        pass
 
 
 # ---------- cores ----------
@@ -421,7 +456,7 @@ class Pet:
         self.gag_var = tk.BooleanVar(value=bool(self.cfg["gags"]))
         self.menu.add_checkbutton(label="Piadas e falas aleatórias", variable=self.gag_var, command=self.toggle_gags)
         self.menu.add_separator()
-        self.menu.add_command(label="Sair", command=self.quit)
+        self.menu.add_command(label="Minimizar para a bandeja", command=self.hide_to_tray)
 
         c = self.c
         c.bind("<ButtonPress-1>", self.on_down)
@@ -429,6 +464,7 @@ class Pet:
         c.bind("<ButtonRelease-1>", self.on_up)
         c.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
 
+        self.setup_tray()
         self.draw_card()
         self.draw_backdrop()
         self.set_state("asleep", force=True)
@@ -552,8 +588,100 @@ class Pet:
         except OSError:
             pass
 
+    # ---------- bandeja do sistema (ao lado do volume) ----------
+    CMD_TOGGLE, CMD_MODE, CMD_TOP, CMD_PREVIEW, CMD_AUTOSTART, CMD_QUIT = 1, 2, 3, 4, 5, 9
+
+    def setup_tray(self):
+        self.hidden = False
+        self.tray = None
+        self.flag_ticks = 0
+        try:
+            t = tray.Tray("ClaudePet", self.tray_items)
+            t.start()
+            if t.ok:
+                self.tray = t
+        except Exception:  # noqa: BLE001
+            self.tray = None
+        self.root.after(250, self.poll_tray)
+
+    def tray_items(self):
+        return [
+            (self.CMD_TOGGLE, "Mostrar" if self.hidden else "Ocultar", False),
+            (self.CMD_MODE, "Alternar barra / cartão", False),
+            (self.CMD_TOP, "Sempre no topo", bool(self.cfg["topmost"])),
+            (self.CMD_PREVIEW, "Prévia do dia (sol passando)", False),
+            None,
+            (self.CMD_AUTOSTART, "Iniciar com o Windows", autostart_enabled()),
+            None,
+            (self.CMD_QUIT, "Sair", False),
+        ]
+
+    def poll_tray(self):
+        if self.tray:
+            try:
+                while True:
+                    ev = self.tray.events.get_nowait()
+                    if ev == "toggle":
+                        self.toggle_visibility()
+                    elif isinstance(ev, tuple):
+                        self.on_tray_cmd(ev[1])
+            except Exception:  # noqa: BLE001  (fila vazia)
+                pass
+        self.flag_ticks += 1
+        if self.flag_ticks % 4 == 0 and SHOW_FLAG.exists():  # 2a instancia pediu para mostrar
+            try:
+                SHOW_FLAG.unlink()
+            except OSError:
+                pass
+            self.show_window()
+        self.root.after(250, self.poll_tray)
+
+    def on_tray_cmd(self, cid):
+        if cid == self.CMD_TOGGLE:
+            self.toggle_visibility()
+        elif cid == self.CMD_MODE:
+            self.toggle_mode()
+        elif cid == self.CMD_TOP:
+            self.top_var.set(not self.top_var.get())
+            self.toggle_top()
+        elif cid == self.CMD_PREVIEW:
+            self.preview_day()
+        elif cid == self.CMD_AUTOSTART:
+            set_autostart(not autostart_enabled())
+        elif cid == self.CMD_QUIT:
+            self.quit()
+
+    def hide_to_tray(self):
+        if not self.tray:  # sem icone na bandeja nao ha como voltar: nao oculta
+            return
+        self.save()
+        self.hidden = True
+        self.root.withdraw()
+
+    def show_window(self):
+        self.hidden = False
+        self.root.deiconify()
+        self.root.attributes("-topmost", bool(self.cfg["topmost"]))
+        self.root.lift()
+
+    def toggle_visibility(self):
+        if self.hidden:
+            self.show_window()
+        else:
+            self.hide_to_tray()
+
+    def update_tray_tip(self):
+        if not self.tray:
+            return
+        parts = ["ClaudePet"]
+        for name, pct, _, real in self.usage_segments():
+            parts.append("%s %.0f%%%s" % (name, pct, "" if real else "~"))
+        self.tray.set_tooltip(" · ".join(parts))
+
     def quit(self):
         self.save()
+        if getattr(self, "tray", None):
+            self.tray.stop()
         self.root.destroy()
 
     # ---------- interacao ----------
@@ -574,6 +702,9 @@ class Pet:
         if self.moved:
             self.save()
             return
+        # botao de minimizar (canto superior direito)
+        if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= BAR_H) or (self.mode != "bar" and e.x >= CARD_W - 24 and e.y <= 24):
+            return self.hide_to_tray()
         # clique simples
         if self.in_char(e.x, e.y):
             self.poke()
@@ -723,6 +854,8 @@ class Pet:
             return self.draw_status()
         if self.cfg["compact"]:
             return
+        c.create_rectangle(CARD_W - 22, 6, CARD_W - 8, 20, outline="#5a544c", width=1, tags="top")
+        c.create_line(CARD_W - 19, 13, CARD_W - 11, 13, fill=FG2, tags="top")
         w = self.w
         y = PAD + 9
         sessions = w.get("sessions") or []
@@ -744,7 +877,7 @@ class Pet:
             filled = round(t["done"] / t["total"] * cells)
             label = "%d/%d" % (t["done"], t["total"])
             lw = self.f_mono_s.measure(label)
-            x = CARD_W - PAD - 6 - lw
+            x = CARD_W - PAD - 6 - lw - 22
             c.create_text(x, y, text=label, anchor="w", fill=FG2, font=self.f_mono_s, tags="top")
             x -= 8
             for k in range(cells - 1, -1, -1):
@@ -1156,7 +1289,10 @@ class Pet:
         if weeks:
             r = weeks[0]
             blocks.append(("Semana (7d)", r[1], r[2], r[3]))
-        xr = W - 10
+        bx = W - 22  # botao de minimizar para a bandeja
+        c.create_rectangle(bx, 22, bx + 14, 38, outline="#5a544c", width=1, tags="status")
+        c.create_line(bx + 3, 30, bx + 11, 30, fill=FG2, tags="status")
+        xr = W - 30
         for title, sub, pct, right in reversed(blocks):
             xl = xr - BLOCK_W
             col = self.seg_color(pct * 100)
@@ -1399,8 +1535,28 @@ class Pet:
         if self.hour_override is None:
             self.refresh_scene()
         self.refresh_usage()
+        self.update_tray_tip()
         self.root.after(30000, self.tick_minute)
 
 
+def single_instance():
+    """Uma unica instancia: se ja existe, pede para ela aparecer (via arquivo-sinal) e sai."""
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = ctypes.c_void_p
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    handle = k32.CreateMutexW(None, False, "Local\\ClaudePetSingleton")
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        try:
+            CFG_DIR.mkdir(parents=True, exist_ok=True)
+            SHOW_FLAG.write_text("1")
+        except OSError:
+            pass
+        return None
+    return handle
+
+
 if __name__ == "__main__":
-    Pet().root.mainloop()
+    _mutex = single_instance()
+    if _mutex is not None:
+        Pet().root.mainloop()

@@ -19,6 +19,12 @@ pythonw claudepet.pyw     # mascote + barra de uso (recomendado)
 pythonw claudebar.py      # só a barra de uso, sem mascote
 ```
 
+**Bandeja do sistema:** o app fica na área de notificação (ao lado do volume). Clique no botão `–` da barra ou
+use "Minimizar para a bandeja" para ocultar, e clique no ícone da bandeja para mostrar de novo. O botão direito no
+ícone abre o menu (Ocultar/Mostrar, barra/cartão, sempre no topo, "Iniciar com o Windows", Sair). Abrir o app de
+novo com ele já rodando só traz a janela de volta (instância única). "Iniciar com o Windows" é opcional, desligado
+por padrão, e grava só em `HKCU\...\Run` do seu usuário.
+
 Uso: arraste para mover, clique no mascote, clique na área de uso para abrir o painel, botão direito para o menu
 (alternar barra/cartão, prévia do dia, calibrar, sempre no topo, sair). Configuração em `%APPDATA%\ClaudeBar\`.
 
