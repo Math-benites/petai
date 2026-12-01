@@ -5,6 +5,10 @@ Barra de consumo do **Claude Code** para Windows, sempre no topo, com um mascote
 - Uso da **sessão de 5h** e dos **limites semanais** (7d), com tempo até o reset.
 - Mascote animado: lendo, escrevendo, rodando comandos, testes, commit, pensando, erro, pronto, dormindo, piadas aleatórias.
 - Mini-cenário com sol, lua e estrelas que acompanha a hora real.
+- **Clima real** na cena (limpo, nublado, neblina, chuva, neve, tempestade) e **efeitos visuais**: vagalumes e
+  estrelas cadentes à noite, estrelas piscando, nuvens à deriva, faíscas enquanto o Claude trabalha, brilho ao
+  terminar, borda pulsando quando precisa de você e animação de abertura. Tudo pode ser desligado no menu
+  ("Efeitos visuais", "Clima real na cena"); "Prévia do clima" mostra cada condição.
 - Modo **barra** (horizontal, no topo da tela) ou **cartão**.
 - Só biblioteca padrão do Python (tkinter). Sem `pip`, sem Electron.
 
@@ -33,6 +37,9 @@ Uso: arraste para mover, clique no mascote, clique na área de uso para abrir o 
 1. **API de uso (valor real).** `GET https://api.anthropic.com/api/oauth/usage` com o login do Claude Code,
    lido de `~\.claude\.credentials.json`. É um endpoint **não documentado** e pode mudar sem aviso.
    Se o token expirar, abra o `claude` e rode `/login`. O app não renova o token sozinho.
+   A API é consultada a cada 5 min (ela responde 429 se for consultada com mais frequência); se falhar, o app
+   mantém o **último valor real** salvo em vez de uma estimativa, e os limites da estimativa local são
+   recalibrados automaticamente a cada leitura real.
 2. **Estimativa local (marcada com `~`).** Soma os tokens dos transcripts em `~\.claude\projects\**\*.jsonl`.
    Só enxerga o uso do Claude Code neste PC. Use "Calibrar com % reais" no menu para ajustar.
 
@@ -43,7 +50,11 @@ Claude Code é alterada.
 
 - O token OAuth é lido do arquivo local e enviado **somente** para `api.anthropic.com` (HTTPS). Não é gravado,
   logado nem enviado a outro lugar.
-- Nenhuma telemetria, nenhum serviço de terceiros, nenhum download em tempo de execução.
+- **Clima (opcional, ligado por padrão):** consulta `ipwho.is` (recebe seu IP público, para descobrir a cidade
+  aproximada) e `api.open-meteo.com` (recebe latitude/longitude **arredondadas a 0,1°, ~11 km**) a cada 20 min.
+  Nenhum dado do Claude, token ou arquivo sai nessas chamadas. Para evitar a consulta por IP, use "Definir local do
+  clima..." e informe `lat,lon`; para desligar tudo, desmarque "Clima real na cena".
+- Fora o clima, nenhuma telemetria e nenhum download em tempo de execução.
 - O app só lê arquivos em `~\.claude` e grava sua própria configuração em `%APPDATA%\ClaudeBar`.
 - Sem dependências externas: o que roda é o código deste repositório mais a biblioteca padrão do Python.
 - Revise o código antes de rodar: [`claudebar.py`](claudebar.py) (rede e token) e [`claudepet.pyw`](claudepet.pyw).

@@ -45,6 +45,7 @@ WANDER_MS = 15000
 
 BAR_H = 60
 BLOCK_W = 230
+USAGE_POLL = 300  # s entre consultas a API de uso (ela devolve 429 se for consultada com mais frequencia)
 ORANGE = "#d97757"
 FG, FG2, FG3 = "#e8e2da", "#b9b2a8", "#8d867c"
 TRACK = "#3a3530"
@@ -141,6 +142,63 @@ def palette_at(h):
     t = (h - h0) / (h1 - h0)
     A, B = PALETTES[n0], PALETTES[n1]
     return {key: blend(A[key], B[key], t) for key in A}
+
+
+# ---------- clima ----------
+WX = {
+    "clear": {}, "partly": {"clouds": 4},
+    "cloudy": {"tint": "#7b8494", "amt": 0.35, "clouds": 7, "sun": 0.35},
+    "fog": {"tint": "#a9b3bd", "amt": 0.45, "clouds": 3, "sun": 0.3},
+    "rain": {"tint": "#5d6677", "amt": 0.5, "clouds": 8, "sun": 0.12},
+    "storm": {"tint": "#3e4456", "amt": 0.62, "clouds": 9, "sun": 0.05},
+    "snow": {"tint": "#aab4c4", "amt": 0.4, "clouds": 7, "sun": 0.2},
+}
+WX_CHOICES = [("Ao vivo (local)", None), ("Limpo", "clear"), ("Parcialmente nublado", "partly"), ("Nublado", "cloudy"),
+              ("Neblina", "fog"), ("Chuva", "rain"), ("Neve", "snow"), ("Tempestade", "storm")]
+WORKING = {"thinking", "using-tool", "directing-helpers", "reading", "writing", "running-commands", "searching-web",
+           "searching-code", "testing", "committing", "compacting", "context-nearly-full", "plan-progress", "server-running"}
+
+
+def wx_kind(code):
+    if code == 0:
+        return "clear"
+    if code <= 2:
+        return "partly"
+    if code == 3:
+        return "cloudy"
+    if code in (45, 48):
+        return "fog"
+    if 51 <= code <= 67 or 80 <= code <= 82:
+        return "rain"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "snow"
+    return "storm" if code >= 95 else "clear"
+
+
+def _get_json(url):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "ClaudePet/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def fetch_weather(cfg):
+    """Retorna (tipo_de_clima, loc). Privacidade: so sai o IP publico (para ipwho.is, se nao houver local manual)
+    e latitude/longitude arredondadas a 0,1 grau (~11 km) para open-meteo.com. Nada mais."""
+    loc = cfg.get("weather_loc")
+    if not loc:
+        loc = cfg.get("loc")
+        if not loc or time.time() - loc.get("at", 0) > 86400:
+            g = _get_json("https://ipwho.is/")
+            if g.get("success") is False:
+                return None, None
+            loc = {"lat": round(float(g["latitude"]), 1), "lon": round(float(g["longitude"]), 1), "at": time.time()}
+    lat, lon = round(float(loc["lat"]), 1), round(float(loc["lon"]), 1)
+    w = _get_json("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&current=weather_code" % (lat, lon))
+    cur = w.get("current") or {}
+    if isinstance(cur.get("weather_code"), (int, float)):
+        return wx_kind(int(cur["weather_code"])), loc
+    return None, loc
 
 
 # ---------- sprites SVG (retangulos + frames alternados por opacidade) ----------
@@ -250,6 +308,100 @@ def action_text(name, inp):
     return name[:40]
 
 
+class MiniSprite:
+    """Sprite SVG animado independente (usado pelos ajudantes). Mesmo esquema de frames do mascote principal."""
+
+    def __init__(self, app, spr, tag):
+        self.app, self.spr, self.tag = app, spr, tag
+        self.job, self.idx, self.shown, self.alive = None, 0, set(), True
+
+    def build(self, ox, oy, width, layer="helper"):
+        c = self.app.c
+        s = width / self.spr.vw
+        for n, rects in self.spr.frames.items():
+            for (x, y, w, h, col) in rects:
+                a, b = x - self.spr.vx, y - self.spr.vy
+                x0, x1 = round(ox + a * s), round(ox + (a + w) * s)
+                y0, y1 = round(oy + b * s), round(oy + (b + h) * s)
+                c.create_rectangle(x0, y0, max(x1, x0 + 1), max(y1, y0 + 1), fill=col, width=0, state="hidden",
+                                   tags=(layer, self.tag, "%sf%d" % (self.tag, n)))
+        self.step()
+
+    def step(self):
+        if not self.alive:
+            return
+        tl = self.spr.timeline
+        i = self.idx % len(tl)
+        pct, vis = tl[i]
+        c = self.app.c
+        for n in self.shown - vis:
+            c.itemconfigure("%sf%d" % (self.tag, n), state="hidden")
+        for n in vis - self.shown:
+            c.itemconfigure("%sf%d" % (self.tag, n), state="normal")
+        self.shown = set(vis)
+        nxt = tl[i + 1][0] if i + 1 < len(tl) else 100.0
+        self.idx = i + 1
+        self.job = self.app.root.after(max(30, int((nxt - pct) / 100.0 * self.spr.duration * 1000)), self.step)
+
+    def stop(self):
+        self.alive = False
+        if self.job:
+            try:
+                self.app.root.after_cancel(self.job)
+            except tk.TclError:
+                pass
+        self.app.c.delete(self.tag)
+
+
+LAPTOP_BASE = [(0, 7, 12, 1, "#b8bec8"), (0, 8, 12, 1, "#7a808a"), (4, 7, 4, 1, "#9aa0aa")]
+LAPTOP_FRAMES = [
+    LAPTOP_BASE + [(0, 5, 12, 2, "#4b505a"), (0, 5, 12, 1, "#5d636d")],
+    LAPTOP_BASE + [(0, 6, 12, 1, "#4b505a"), (1, 4, 10, 2, "#2a2d33")],
+    LAPTOP_BASE + [(0, 6, 12, 1, "#4b505a"), (1, 2, 10, 4, "#2a2d33"), (2, 3, 8, 2, "#8fd8ff")],
+    LAPTOP_BASE + [(1, 0, 10, 7, "#2a2d33"), (2, 1, 8, 5, "#8fd8ff")],
+]
+LAPTOP_SCREENS = [[(3, 2, 5, 1, "#e8f6ff"), (3, 4, 3, 1, "#e8f6ff")],
+                  [(3, 2, 3, 1, "#e8f6ff"), (3, 3, 5, 1, "#e8f6ff"), (3, 5, 2, 1, "#e8f6ff")]]
+
+
+class Laptop:
+    """Notebook pixel que abre (4 frames) e depois pisca a tela, ao lado de cada ajudante."""
+
+    def __init__(self, app, tag, ox, oy, px=2):
+        self.app, self.tag, self.ox, self.oy, self.px = app, tag, ox, oy, px
+        self.alive, self.jobs, self.flick = True, [], 0
+        self.draw(LAPTOP_FRAMES[0])
+        for k, f in enumerate((1, 2, 3)):
+            self.jobs.append(app.root.after(600 + k * 170, lambda f=f: self.draw(LAPTOP_FRAMES[f])))
+        self.jobs.append(app.root.after(1150, self.flicker))
+
+    def draw(self, rects):
+        if not self.alive:
+            return
+        c = self.app.c
+        c.delete(self.tag)
+        for (x, y, w, h, col) in rects:
+            c.create_rectangle(self.ox + x * self.px, self.oy + y * self.px, self.ox + (x + w) * self.px,
+                               self.oy + (y + h) * self.px, fill=col, width=0, tags=("helper", self.tag))
+        self.app.stack()
+
+    def flicker(self):
+        if not self.alive:
+            return
+        self.draw(LAPTOP_FRAMES[3] + LAPTOP_SCREENS[self.flick % 2])
+        self.flick += 1
+        self.jobs.append(self.app.root.after(550, self.flicker))
+
+    def stop(self):
+        self.alive = False
+        for j in self.jobs:
+            try:
+                self.app.root.after_cancel(j)
+            except tk.TclError:
+                pass
+        self.app.c.delete(self.tag)
+
+
 class Watcher:
     TAIL = 262144
 
@@ -257,8 +409,39 @@ class Watcher:
         self.cache = {}
         self.result = dict(state="asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
 
-    def analyze(self, f, st):
-        key = (st.st_mtime_ns, st.st_size)
+    def helpers_for(self, f, now):
+        """Sub-agentes ativos de uma sessao: <sessao>/subagents/agent-*.jsonl (+ .meta.json com 'finished')."""
+        d = f.parent / f.stem / "subagents"
+        out = []
+        try:
+            entries = [e for e in os.scandir(d) if e.name.endswith(".jsonl")]
+        except OSError:
+            return out
+        for e in entries:
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            age = now - st.st_mtime
+            if age > 120:
+                continue
+            meta = {}
+            try:
+                with open(e.path[:-6] + ".meta.json", "r", encoding="utf-8") as fh:
+                    meta = json.load(fh)
+            except (OSError, ValueError):
+                pass
+            if meta.get("finished") is True:
+                continue
+            info = self.analyze(Path(e.path), st, sub=True)
+            state = info["state"] if info["kind"] == "tool" else "thinking"
+            out.append(dict(id=e.name[:-6], state=state, age=age,
+                            name=str(meta.get("description") or meta.get("agentType") or "Ajudante")[:40]))
+        out.sort(key=lambda h: h["age"])
+        return out
+
+    def analyze(self, f, st, sub=False):
+        key = (st.st_mtime_ns, st.st_size, sub)
         hit = self.cache.get(str(f))
         if hit and hit[0] == key:
             return hit[1]
@@ -280,7 +463,7 @@ class Watcher:
                 e = json.loads(ln)
             except ValueError:
                 continue
-            if e.get("type") in ("assistant", "user") and not e.get("isSidechain"):
+            if e.get("type") in ("assistant", "user") and (sub or not e.get("isSidechain")):
                 entries.append(e)
         if not entries:
             self.cache[str(f)] = (key, info)
@@ -359,8 +542,13 @@ class Watcher:
                 stt, kind = "done", "done"
             name = os.path.basename(info["cwd"].replace("\\", "/")) or "Claude"
             recs.append(dict(id=f.stem, name=name, st=kind, state=stt, action=info["action"] if kind == "busy" else "",
-                             tasks=info["tasks"], age=age))
-        r = dict(state="idle" if recs else "asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
+                             tasks=info["tasks"], age=age, path=f))
+        helpers = []
+        for x in recs:
+            if x["age"] < 900:
+                helpers.extend(self.helpers_for(x["path"], now))
+        r = dict(state="idle" if recs else "asleep", action="", project="Claude", tasks=None, sessions=[], busy=False,
+                 helpers=helpers[:8])
         if recs:
             pick = next((x for x in recs if x["st"] in ("busy", "wait")), None) or next((x for x in recs if x["st"] == "done"), None) or recs[0]
             r.update(state=pick["state"], action=pick["action"], project=pick["name"], tasks=pick["tasks"],
@@ -398,6 +586,12 @@ class Pet:
         self.mode = self.cfg.get("mode", "bar")
         self.hour_override = None
         self.dim_zones = []
+        self.helper_zone, self.helpers, self.helper_slots, self.helper_sig = 0, {}, {}, None
+        self.wx_live, self.wx_preview = "clear", None
+        self.fx_parts, self.star_base, self.fxs, self.fx_sky = [], {}, (1.0, 1.0), ["#20253f"] * 4
+        self._cloud_off, self._star_t, self._border_col, self.border_until = 0.0, 0.0, None, 0.0
+        self.booting, self.boot_t0 = False, 0.0
+        self.hidden = False
         self.x = CENTER_X
         self.set_layout()
         self.height = self.base_h
@@ -440,8 +634,10 @@ class Pet:
         self.data, self.status, self.plan, self.api_time = None, "aguardando", "", None
         self.local = None
         self.last_api = 0.0
+        self.api_backoff = 0.0
         self.usage_busy = False
         self.err = ""
+        self.load_cached_usage()
 
         self.menu = tk.Menu(r, tearoff=0)
         self.menu.add_command(label="Alternar barra / cartão", command=self.toggle_mode)
@@ -455,6 +651,15 @@ class Pet:
         self.menu.add_checkbutton(label="Sempre no topo", variable=self.top_var, command=self.toggle_top)
         self.gag_var = tk.BooleanVar(value=bool(self.cfg["gags"]))
         self.menu.add_checkbutton(label="Piadas e falas aleatórias", variable=self.gag_var, command=self.toggle_gags)
+        self.fx_var = tk.BooleanVar(value=bool(self.cfg.get("fx", True)))
+        self.menu.add_checkbutton(label="Efeitos visuais", variable=self.fx_var, command=self.toggle_fx)
+        self.wx_var = tk.BooleanVar(value=bool(self.cfg.get("weather", True)))
+        self.menu.add_checkbutton(label="Clima real na cena (usa localização aproximada)", variable=self.wx_var, command=self.toggle_weather)
+        wxm = tk.Menu(self.menu, tearoff=0)
+        for label, key in WX_CHOICES:
+            wxm.add_command(label=label, command=lambda k=key: self.set_wx_preview(k))
+        self.menu.add_cascade(label="Prévia do clima", menu=wxm)
+        self.menu.add_command(label="Definir local do clima...", command=self.ask_weather_loc)
         self.menu.add_separator()
         self.menu.add_command(label="Minimizar para a bandeja", command=self.hide_to_tray)
 
@@ -468,11 +673,14 @@ class Pet:
         self.draw_card()
         self.draw_backdrop()
         self.set_state("asleep", force=True)
-        self.refresh_usage(True)
+        self.refresh_usage()
         self.poll()
         self.root.after(1000, self.tick_1s)
         self.root.after(12000, self.tick_gag)
         self.root.after(60000, self.tick_minute)
+        self.root.after(90, self.fx_tick)
+        self.root.after(1500, self.weather_loop)
+        self.boot_start()
 
     # ---------- util ----------
     def sprite(self, name):
@@ -488,14 +696,14 @@ class Pet:
     def set_layout(self):
         """Geometria da cena/mascote conforme o modo (barra horizontal ou cartao)."""
         if self.mode == "bar":
-            self.win_w = int(self.cfg.get("bar_w") or min(self.sw - 24, 900))
-            # cena (ceu/sol/mascote) so no quadrado da esquerda
-            self.sx, self.sy_, self.scw, self.sch = 6, 4, 132, BAR_H - 8
+            hz = self.helper_zone  # espaco extra ao lado do mascote quando ha ajudantes
+            self.win_w = int(self.cfg.get("bar_w") or min(self.sw - 24, 900)) + hz
+            # cena (ceu/sol/mascote/ajudantes) so no quadrado da esquerda
+            self.sx, self.sy_, self.scw, self.sch = 6, 4, 132 + hz, BAR_H - 8
             self.cx0, self.cy0, self.carea_w, char_h = 6, 4, 132, BAR_H - 8
             self.base_h = BAR_H
-            self.K = self.scw / LANE_W
-            self.SYs = self.sch / VIEW_H
-            self.lane_w = LANE_W
+            self.K = self.SYs = self.sch / VIEW_H  # escala uniforme: o quadrado alarga sem deformar o sol
+            self.lane_w = self.scw / self.K
         else:
             self.win_w = CARD_W
             self.sx, self.sy_, self.scw, self.sch = SCENE_X, SCENE_Y, SCENE_W, SCENE_H
@@ -537,6 +745,7 @@ class Pet:
             self.c.tag_raise("status")
         self.c.tag_raise("char")
         self.c.tag_raise("bubble")
+        self.stack()
 
     def preview_day(self):
         """Acelera o dia (5h -> 21h em ~20s) para ver o sol atravessar o ceu."""
@@ -561,6 +770,9 @@ class Pet:
         self.save()
         self.mode = "card" if self.mode == "bar" else "bar"
         self.cfg["mode"] = self.mode
+        for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
+            self.remove_helper(hid)
+        self.helper_slots, self.helper_zone, self.helper_sig = {}, 0, None
         if self.mode == "bar":
             self.cfg["compact"] = False
         self.set_layout()
@@ -781,7 +993,8 @@ class Pet:
             t = i / (bands - 1)
             col = mix("#292623", "#1a1816", t)
             c.create_rectangle(0, H * i // bands, W, H * (i + 1) // bands + 1, fill=col, width=0, tags="card")
-        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags="card")
+        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags=("card", "border"))
+        self._border_col = None
         c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
         c.tag_lower("card")
         self.draw_status()
@@ -810,7 +1023,8 @@ class Pet:
             t = i / (bands - 1)
             col = mix("#292623", "#1f1d1b", t / 0.45) if t < 0.45 else mix("#1f1d1b", "#181614", (t - 0.45) / 0.55)
             c.create_rectangle(0, H * i // bands, W, H * (i + 1) // bands + 1, fill=col, width=0, tags="card")
-        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags="card")
+        c.create_rectangle(0, 0, W - 1, H - 1, outline=ORANGE, width=1, tags=("card", "border"))
+        self._border_col = None
         c.create_line(2, 2, W - 3, 2, fill="#3a3733", tags="card")
         c.tag_lower("card")
         for t in ("bg", "char", "bubble"):
@@ -886,7 +1100,7 @@ class Pet:
                 x -= 8
 
     # ---------- desenho: cenario ----------
-    def R(self, x, y, w, h, fill):
+    def R(self, x, y, w, h, fill, extra=None):
         SCENE_W, SCENE_H, SCENE_X, SCENE_Y = self.scw, self.sch, self.sx, self.sy_
         x0 = round(x * self.K)
         x1 = round((x + w) * self.K)
@@ -909,7 +1123,8 @@ class Pet:
         for a, b in zip(cuts, cuts[1:]):
             mid = (a + b) / 2
             col = mix(fill, "#12100e", 0.74) if any(z0 <= mid < z1 for z0, z1 in self.dim_zones) else fill
-            self.c.create_rectangle(SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1, fill=col, width=0, tags="bg")
+            self.c.create_rectangle(SCENE_X + a, SCENE_Y + y0, SCENE_X + b, SCENE_Y + y1, fill=col, width=0,
+                                    tags=("bg", extra) if extra else "bg")
 
     def orb(self, cx, cy, r, fill):
         dy = -r
@@ -927,7 +1142,21 @@ class Pet:
         tiles = list(range(0, int(LW), LANE_W))
         self.dim_zones = []
         p = palette_at(h)
+        kind = self.effective_wx()
+        wxp = WX.get(kind, {})
+        if wxp.get("tint"):
+            p["sky"] = [mix(v, wxp["tint"], wxp["amt"]) for v in p["sky"]]
+            p["hill"] = [mix(v, wxp["tint"], wxp["amt"] * 0.6) for v in p["hill"]]
+            p["stars"] *= 1 - wxp["amt"]
+            p["cloud"] = max(p["cloud"], 0.75)
+            p["cloudc"] = mix(p["cloudc"], wxp["tint"], 0.45)
+        if kind == "snow":
+            p["grass"] = [mix(v, "#eef3fa", 0.75) for v in p["grass"]]
+            p["tuft"] = "#ffffff"
+            p["hill"] = [mix(v, "#eef3fa", 0.3) for v in p["hill"]]
+        clarity = wxp.get("sun", 1)
         sky = p["sky"]
+        self.fx_sky = sky
         bands = 16
         band = math.ceil((GROUND_Y - VIEW_TOP) / bands)
         for i in range(bands):
@@ -938,7 +1167,7 @@ class Pet:
             for off in tiles:
                 for k, (sx, sy) in enumerate(STARS):
                     sz = 4 if k % 4 == 0 else 3
-                    self.R(off + sx, sy, sz, sz, mix(sky[0], "#e9e4d4", min(1, p["stars"])))
+                    self.R(off + sx, sy, sz, sz, mix(sky[0], "#e9e4d4", min(1, p["stars"])), "star")
 
         def arc(t):
             return round(LW * 0.0667 + t * LW * 0.8667), round(GROUND_Y - 50 - math.sin(math.pi * t) * (GROUND_Y - VIEW_TOP - 84))
@@ -948,27 +1177,27 @@ class Pet:
             sx, sy = arc(t)
             low = min(1, (1 - math.sin(math.pi * t)) * 1.4)
             col = mix("#fff0a0", "#ff9a3c", low)
-            self.orb(sx, sy, 39, mix(sky[1], col, 0.12))
-            self.orb(sx, sy, 27, mix(sky[1], col, 0.22))
-            self.orb(sx, sy, 15, col)
-            self.orb(sx, sy, 9, mix(col, "#ffffff", 0.55))
+            self.orb(sx, sy, 39, mix(sky[1], col, 0.12 * clarity))
+            self.orb(sx, sy, 27, mix(sky[1], col, 0.22 * clarity))
+            self.orb(sx, sy, 15, mix(sky[1], col, clarity))
+            self.orb(sx, sy, 9, mix(sky[1], mix(col, "#ffffff", 0.55), clarity))
         mt = (h - 19.5) / 10 if h >= 19.5 else (h + 4.5) / 10 if h < 5.5 else -1
         if 0 <= mt <= 1:
             mx, my = arc(mt)
-            self.orb(mx, my, 27, mix(sky[1], "#cfd8ff", 0.14))
+            self.orb(mx, my, 27, mix(sky[1], "#cfd8ff", 0.14 * clarity))
             for dx, dy, w in [(2, 0, 4), (1, 1, 6), (0, 2, 8), (0, 3, 8), (0, 4, 8), (0, 5, 8), (1, 6, 6), (2, 7, 4)]:
-                self.R(mx - 12 + dx * 3, my - 12 + dy * 3, w * 3, 3, "#efe3c2")
-            self.R(mx - 3, my - 3, 6, 6, "#d9cba6")
-            self.R(mx + 3, my + 6, 3, 3, "#d9cba6")
+                self.R(mx - 12 + dx * 3, my - 12 + dy * 3, w * 3, 3, mix(sky[1], "#efe3c2", clarity))
+            self.R(mx - 3, my - 3, 6, 6, mix(sky[1], "#d9cba6", clarity))
+            self.R(mx + 3, my + 6, 3, 3, mix(sky[1], "#d9cba6", clarity))
         if p["cloud"] > 0.02:
             cc = mix(sky[2], p["cloudc"], min(1, 0.9 * p["cloud"]))
             for off in tiles:
-                for cx, cy, s in CLOUDS[:3]:
+                for cx, cy, s in CLOUDS[:wxp.get("clouds", 3)]:
                     cx += off
-                    self.R(cx + 12 * s, cy - 6, 24 * s, 6, cc)
-                    self.R(cx + 4 * s, cy, 42 * s, 6, cc)
-                    self.R(cx, cy + 6, 54 * s, 6, cc)
-                    self.R(cx + 8 * s, cy + 12, 36 * s, 3, cc)
+                    self.R(cx + 12 * s, cy - 6, 24 * s, 6, cc, "cloud")
+                    self.R(cx + 4 * s, cy, 42 * s, 6, cc, "cloud")
+                    self.R(cx, cy + 6, 54 * s, 6, cc, "cloud")
+                    self.R(cx + 8 * s, cy + 12, 36 * s, 3, cc, "cloud")
         far = mix(sky[3], p["hill"][0], 0.55)
         near = mix(p["hill"][0], "#000000", 0.18)
 
@@ -998,8 +1227,382 @@ class Pet:
             c.create_rectangle(self.sx, self.sy_, self.sx + self.scw, self.sy_ + self.sch, outline="#121110", width=1, tags="bg")
         c.tag_lower("bg")
         c.tag_lower("card")
-        if self.cfg["compact"]:
+        if self.cfg["compact"] and self.mode != "bar":
             c.itemconfigure("bg", state="hidden")
+        self.fx_rebuild()
+        self.stack()
+
+    # ---------- clima e efeitos visuais (vagalumes, estrelas, nuvens, chuva, brilho...) ----------
+    def effective_wx(self):
+        if self.wx_preview:
+            return self.wx_preview
+        return self.wx_live if self.cfg.get("weather", True) else "clear"
+
+    def stack(self):
+        """Ordem de empilhamento: bg < efeitos baixos < mascote < efeitos altos < balao < abertura."""
+        c = self.c
+        for above, tag in (("bg", "fxlow"), ("fxlow", "helper"), ("helper", "char"), ("char", "fxhigh"), ("fxhigh", "bubble"), ("bubble", "boot")):
+            if c.find_withtag(above) and c.find_withtag(tag):
+                c.tag_raise(tag, above)
+
+    def fx_hour(self):
+        d = datetime.now()
+        return self.hour_override if self.hour_override is not None else d.hour + d.minute / 60.0
+
+    def fx_rebuild(self):
+        c = self.c
+        c.delete("fxlow")
+        c.delete("fxhigh")
+        self.fx_parts = []
+        self.star_base = {}
+        self._cloud_off = 0.0
+        t0 = time.time()
+        d = datetime.now()
+        h = self.fx_hour()
+        kind = self.effective_wx()
+        self.fxs = (self.scw / 318.0, self.sch / 106.0)
+        clear_sky = kind in ("clear", "partly")
+        night = h >= 20.5 or h < 5.5
+        fx = self.cfg.get("fx", True)
+
+        def add(layer, k, color, **kw):
+            rid = c.create_rectangle(0, 0, 1, 1, fill=color, width=0, state="hidden", tags=(layer,))
+            self.fx_parts.append(dict(k=k, id=rid, **kw))
+            return rid
+
+        if fx and clear_sky and night:
+            for i in range(6):
+                add("fxlow", "firefly", "#d8f06a", x=18 + i * 29, y=76 + (i * 11) % 24, t0=t0 - i * 0.7, per=3.2 + i % 3)
+            for i in range(2):
+                add("fxlow", "shoot", "#efe3c2", x=18 + i * 155, y=12 + i * 8, t0=t0 - i * 7, per=38 + i * 19)
+        if fx and clear_sky:
+            for i in range(5):
+                add("fxlow", "dust", "#f1ddd0", x=16 + i * 41, y=56 + i % 4 * 10, t0=t0 - i * 2, per=8 + i)
+            if d.month in (9, 10, 11):
+                for i in range(3):
+                    add("fxlow", "leaf", "#d99453", x=22 + i * 63, y=-8, t0=t0 - i * 4, per=12 + i * 2)
+        if kind in ("rain", "storm"):
+            for i in range(40 if kind == "storm" else 28):
+                add("fxhigh", "rain", "#bcd3ee", x=random.uniform(0, 330), t0=t0 - random.uniform(0, 3), per=random.uniform(0.5, 0.8))
+            if kind == "storm":
+                rid = add("fxhigh", "flash", "#ffffff", t0=t0, per=7)
+                c.itemconfigure(rid, stipple="gray50")
+        if kind == "snow":
+            for i in range(24):
+                add("fxhigh", "snow", "#ffffff", x=random.uniform(0, 330), t0=t0 - random.uniform(0, 4), per=random.uniform(3.2, 4.8))
+        if kind == "fog":
+            for k in range(4):
+                add("fxhigh", "fog", "#e8eef5", t0=t0 - k * 17, per=60 + k * 25, row=k)
+        self.fx_activity_sync()
+
+    def fx_activity_sync(self):
+        """Faiscas subindo perto do mascote enquanto o Claude trabalha."""
+        keep = []
+        for p in self.fx_parts:
+            if p["k"] == "spark":
+                self.c.delete(p["id"])
+            else:
+                keep.append(p)
+        self.fx_parts = keep
+        if not (self.cfg.get("fx", True) and self.state in WORKING):
+            return
+        t0 = time.time()
+        for i in range(3):
+            rid = self.c.create_rectangle(0, 0, 1, 1, fill="#f0b35c", width=0, state="hidden", tags=("fxhigh",))
+            self.fx_parts.append(dict(k="spark", id=rid, side=-1 if i % 2 == 0 else 1, row=i, t0=t0 - i * 0.8, per=2.4 + i * 0.4))
+        self.stack()
+
+    def fx_celebrate(self):
+        """Brilhos ao terminar (estado 'done') + borda piscando em verde."""
+        if not self.cfg.get("fx", True):
+            return
+        self.border_until = time.time() + 1.6
+        t0 = time.time()
+        for i in range(4):
+            ids = [self.c.create_rectangle(0, 0, 1, 1, fill="#fff4c2", width=0, state="hidden", tags=("fxhigh",)) for _ in range(2)]
+            self.fx_parts.append(dict(k="sparkle", id=ids[0], id2=ids[1], i=i, t0=t0 + i * 0.12, life=0.9))
+        self.stack()
+
+    def fx_place(self, rid, x, y, w, h, color=None):
+        """Retangulo em px da cena, recortado nos limites da cena."""
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(self.scw, x + w), min(self.sch, y + h)
+        if x1 <= x0 or y1 <= y0:
+            self.c.itemconfigure(rid, state="hidden")
+            return
+        self.c.coords(rid, self.sx + x0, self.sy_ + y0, self.sx + x1, self.sy_ + y1)
+        if color:
+            self.c.itemconfigure(rid, fill=color, state="normal")
+        else:
+            self.c.itemconfigure(rid, state="normal")
+
+    def fx_update(self):
+        c = self.c
+        now = time.time()
+        sxs, sys_ = self.fxs
+        sky = getattr(self, "fx_sky", ["#20253f"] * 4)
+        mx = self.char_left + self.cw / 2
+        dead = []
+        for p in self.fx_parts:
+            k, rid = p["k"], p["id"]
+            ph = ((now - p["t0"]) / p["per"]) % 1 if "per" in p else 0
+            if k == "firefly":
+                a = math.sin(math.pi * ph)
+                s = max(2, round(3 * sxs))
+                if a > 0.1:
+                    self.fx_place(rid, p["x"] * sxs + 12 * sxs * ph, p["y"] * sys_ - 10 * sys_ * ph, s, s, mix(sky[1], "#d8f06a", a * 0.95))
+                else:
+                    c.itemconfigure(rid, state="hidden")
+            elif k == "shoot":
+                if 0.94 <= ph < 0.965:
+                    pr = (ph - 0.94) / 0.025
+                    self.fx_place(rid, p["x"] * sxs + 75 * sxs * pr, p["y"] * sys_ + 35 * sys_ * pr, max(3, round(6 * sxs)), 2, "#efe3c2")
+                else:
+                    c.itemconfigure(rid, state="hidden")
+            elif k == "dust":
+                a = max(0.0, 0.55 * min(1, ph / 0.3, (1 - ph) / 0.1))
+                if a > 0.05:
+                    self.fx_place(rid, p["x"] * sxs + 24 * sxs * ph, p["y"] * sys_ - 20 * sys_ * ph, 2, 2, mix(sky[2], "#f1ddd0", a))
+                else:
+                    c.itemconfigure(rid, state="hidden")
+            elif k == "leaf":
+                self.fx_place(rid, (p["x"] + 14 * math.sin(ph * 9.4)) * sxs, (-8 + ph * 125) * sys_, max(2, round(4 * sxs)), max(2, round(3 * sxs)),
+                              "#d99453" if int(p["x"]) % 2 else "#b9994f")
+            elif k == "rain":
+                self.fx_place(rid, (p["x"] - 8 * ph) * sxs, (-10 + ph * 135) * sys_, max(1, round(2 * sxs)), max(3, round(7 * sys_)), mix(sky[1], "#bcd3ee", 0.65))
+            elif k == "snow":
+                s = max(2, round(3 * sxs))
+                self.fx_place(rid, (p["x"] + 8 * math.sin(ph * 6.283)) * sxs, (-6 + ph * 124) * sys_, s, s, "#ffffff")
+            elif k == "fog":
+                self.fx_place(rid, (-110 + ph * 530) * sxs, (50 + p["row"] * 14) * sys_, max(30, round(110 * sxs)), max(3, round(10 * sys_)), mix(sky[2], "#e8eef5", 0.25))
+            elif k == "flash":
+                if 0.93 < ph < 0.945 or 0.947 < ph < 0.95:
+                    self.fx_place(rid, 0, 0, self.scw, self.sch)
+                else:
+                    c.itemconfigure(rid, state="hidden")
+            elif k == "spark":
+                if 0.25 < ph < 0.7:
+                    pr = (ph - 0.25) / 0.45
+                    a = math.sin(math.pi * pr)
+                    self.fx_place(rid, mx + p["side"] * 38 * self.cw / 128.0, (48 + p["row"] * 7) * sys_ - 14 * sys_ * pr, 2, 2, mix(sky[2], "#f0b35c", a))
+                else:
+                    c.itemconfigure(rid, state="hidden")
+            elif k == "sparkle":
+                age = now - p["t0"]
+                if age < 0:
+                    continue
+                if age > p["life"]:
+                    c.delete(rid)
+                    c.delete(p["id2"])
+                    dead.append(p)
+                    continue
+                r = max(2, round((2 + 3 * math.sin(math.pi * age / p["life"])) * sxs * 1.4))
+                x = mx - 48 * self.cw / 128.0 + p["i"] * 19 * self.cw / 128.0
+                y = (20 + (p["i"] % 3) * 16) * sys_
+                self.fx_place(rid, x - r, y, 2 * r, 2, "#fff4c2")
+                self.fx_place(p["id2"], x - 1, y - r + 1, 2, 2 * r, "#fff4c2")
+        for p in dead:
+            self.fx_parts.remove(p)
+        # estrelas piscando
+        if self.cfg.get("fx", True) and now - self._star_t > 0.7:
+            self._star_t = now
+            for sid in c.find_withtag("star"):
+                if random.random() < 0.3:
+                    base = self.star_base.setdefault(sid, c.itemcget(sid, "fill"))
+                    cur = c.itemcget(sid, "fill")
+                    c.itemconfigure(sid, fill=mix(base, sky[0], 0.55) if cur == base else base)
+        # nuvens à deriva (-12 .. +22 px em ~65 s, indo e voltando)
+        if self.cfg.get("fx", True):
+            off = (-12 + 34 * (0.5 - 0.5 * math.cos(2 * math.pi * now / 130.0))) * sxs
+            if abs(off - self._cloud_off) >= 0.5:
+                c.move("cloud", off - self._cloud_off, 0)
+                self._cloud_off = off
+        # borda: brilho ao terminar / pulso quando precisa de voce
+        target = ORANGE
+        if now < self.border_until:
+            target = mix(ORANGE, "#7bc47f", (self.border_until - now) / 1.6)
+        elif self.state == "waiting-for-you" and self.cfg.get("fx", True):
+            target = mix(ORANGE, "#f2a07f", 0.5 + 0.5 * math.sin(now * 4))
+        if target != self._border_col:
+            self._border_col = target
+            c.itemconfigure("border", outline=target)
+        # abertura (barra de progresso em 8 passos)
+        if self.booting:
+            frac = min(1.0, int((now - self.boot_t0) / 0.8 * 8) / 8.0)
+            x0, y0, x1, y1 = c.coords("bootbar")[:4] if c.find_withtag("bootbar") else (0, 0, 0, 0)
+            if c.find_withtag("boottrack"):
+                tx0, ty0, tx1, ty1 = c.coords("boottrack")
+                c.coords("bootbar", tx0, ty0, tx0 + (tx1 - tx0) * frac, ty1)
+
+    def fx_tick(self):
+        try:
+            if not self.hidden and not (self.mode == "card" and self.cfg["compact"]):
+                self.fx_update()
+        except tk.TclError:
+            pass
+        self.root.after(90, self.fx_tick)
+
+    def boot_start(self):
+        """Animacao de abertura: 'Acordando o Claude...' com barra de progresso, depois a saudacao."""
+        if not self.cfg.get("fx", True) or (self.mode == "card" and self.cfg["compact"]):
+            return
+        self.booting = True
+        self.boot_t0 = time.time()
+        c = self.c
+        X, Y, Wd, Hd = self.sx, self.sy_, self.scw, self.sch
+        c.create_rectangle(X, Y, X + Wd, Y + Hd, fill="#171a2c", width=0, tags="boot")
+        font = self.f_mono_s if Wd < 200 else self.f_mono
+        c.create_text(X + Wd / 2, Y + Hd / 2 - Hd * 0.12, text="Acordando...", fill="#e8e2da", font=font, tags="boot")
+        bw = min(96, Wd * 0.6)
+        ty = Y + Hd / 2 + Hd * 0.14
+        c.create_rectangle(X + Wd / 2 - bw / 2, ty, X + Wd / 2 + bw / 2, ty + 4, fill="#3b2f28", width=0, tags=("boot", "boottrack"))
+        c.create_rectangle(X + Wd / 2 - bw / 2, ty, X + Wd / 2 - bw / 2, ty + 4, fill=ORANGE, width=0, tags=("boot", "bootbar"))
+        self.stack()
+        self.root.after(850, self.boot_end)
+
+    def boot_end(self):
+        self.c.delete("boot")
+        self.booting = False
+        if self.state in ("idle", "asleep"):
+            dur = self.sprite("greeting").duration
+            self.show("greeting")
+            self.root.after(int(dur * 1000), lambda: self.state in ("idle", "asleep") and not self.quip_gag and self.show_state(self.state))
+        else:
+            self.show_state(self.state)
+
+    # ---------- ajudantes (sub-agentes) como mini-mascotes ao lado do principal ----------
+    HELPER_PITCH = 34
+    MAX_HELPERS_BAR, MAX_HELPERS_CARD = 5, 4
+
+    def helper_x(self, slot):
+        """x (px do canvas) do ajudante no slot dado."""
+        if self.mode == "bar":
+            return self.sx + self.carea_w + 4 + slot * self.HELPER_PITCH
+        return self.sx + (4, 48, 224, 268)[slot % 4]
+
+    def helper_width(self):
+        return self.cw * (0.5 if self.mode == "bar" else 0.35)
+
+    def set_helper_zone(self, hz):
+        if hz == self.helper_zone:
+            return False
+        self.helper_zone = hz
+        if self.mode != "bar":
+            return False
+        self.set_layout()
+        self.c.configure(width=self.win_w)
+        r = self.root
+        r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, r.winfo_x(), r.winfo_y()))
+        self.draw_backdrop()
+        self.draw_card()
+        return True
+
+    def sync_helpers(self, lst):
+        cap = self.MAX_HELPERS_BAR if self.mode == "bar" else self.MAX_HELPERS_CARD
+        lst = lst[:cap]
+        ids = [h["id"] for h in lst]
+        for hid in list(self.helpers):
+            if hid not in ids:
+                self.remove_helper(hid)
+        for h in lst:  # slot estavel: menor slot livre
+            if h["id"] not in self.helper_slots:
+                used = set(self.helper_slots.values())
+                self.helper_slots[h["id"]] = next(s for s in range(cap) if s not in used)
+        for hid in list(self.helper_slots):
+            if hid not in ids:
+                del self.helper_slots[hid]
+        hz = (max(self.helper_slots.values()) + 1) * self.HELPER_PITCH + 6 if self.helper_slots and self.mode == "bar" else 0
+        relaid = self.set_helper_zone(hz)
+        for h in lst:
+            cur = self.helpers.get(h["id"])
+            if cur and cur["state"] == h["state"] and not relaid:
+                continue
+            if cur:
+                self.remove_helper(h["id"], keep_slot=True)
+            self.add_helper(h, new=cur is None)
+        self.stack()
+
+    def add_helper(self, h, new=True):
+        hid, slot = h["id"], self.helper_slots[h["id"]]
+        spr = self.sprite(h["state"])
+        tag = "hp%s" % abs(hash(hid))
+        ms = MiniSprite(self, spr, tag)
+        width = self.helper_width()
+        x = self.helper_x(slot)
+        bottom = self.cy0 + self.ctop + self.cw * spr.vh / spr.vw  # pes alinhados com os do mascote principal
+        top = bottom - width * spr.vh / spr.vw
+        ms.build(x, top, width)
+        px = 2 if self.mode == "bar" else 2
+        lap = Laptop(self, tag + "L", x + width * 0.45, bottom - 9 * px - 1, px)
+        self.helpers[hid] = dict(ms=ms, lap=lap, state=h["state"])
+        if new:  # cai do alto (0,4 s)
+            self.c.move(tag, 0, -16)
+            for k in range(1, 5):
+                self.root.after(k * 80, lambda t=tag: self.c.move(t, 0, 4))
+
+    def remove_helper(self, hid, keep_slot=False):
+        cur = self.helpers.pop(hid, None)
+        if cur:
+            cur["ms"].stop()
+            cur["lap"].stop()
+        if not keep_slot:
+            self.helper_slots.pop(hid, None)
+
+    # ---------- clima: busca e menus ----------
+    def fetch_weather_async(self):
+        if not self.cfg.get("weather", True):
+            return
+
+        def work():
+            try:
+                kind, loc = fetch_weather(self.cfg)
+            except Exception:  # noqa: BLE001
+                kind, loc = None, None
+            if loc and not self.cfg.get("weather_loc"):
+                self.cfg["loc"] = loc
+            if kind and kind != self.wx_live:
+                self.wx_live = kind
+                try:
+                    self.root.after(0, self.refresh_scene)
+                except (tk.TclError, RuntimeError):
+                    pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def weather_loop(self):
+        self.fetch_weather_async()
+        self.root.after(20 * 60 * 1000, self.weather_loop)
+
+    def toggle_fx(self):
+        self.cfg["fx"] = self.fx_var.get()
+        self.save()
+        self.refresh_scene()
+
+    def toggle_weather(self):
+        self.cfg["weather"] = self.wx_var.get()
+        self.save()
+        if self.cfg["weather"]:
+            self.fetch_weather_async()
+        self.refresh_scene()
+
+    def set_wx_preview(self, kind):
+        self.wx_preview = kind
+        self.refresh_scene()
+
+    def ask_weather_loc(self):
+        s = simpledialog.askstring("Local do clima", "Latitude,longitude (ex.: -23.5,-46.6).\nVazio = automático pelo IP:", parent=self.root)
+        if s is None:
+            return
+        s = s.strip()
+        if not s:
+            self.cfg["weather_loc"] = None
+        else:
+            try:
+                lat, lon = (float(x) for x in s.replace(";", ",").split(","))
+                self.cfg["weather_loc"] = {"lat": lat, "lon": lon}
+            except ValueError:
+                return
+        self.save()
+        self.fetch_weather_async()
 
     # ---------- mascote ----------
     def build_char(self, name, flip):
@@ -1025,7 +1628,8 @@ class Pet:
                 c.create_rectangle(x0, y0, x1, y1, fill=col, width=0, state="hidden", tags=("char", "cf%d" % n))
         c.tag_raise("char")
         c.tag_raise("bubble")
-        if self.cfg["compact"]:
+        self.stack()
+        if self.cfg["compact"] and self.mode != "bar":
             c.itemconfigure("char", state="hidden")
 
     def play_timeline(self):
@@ -1111,6 +1715,9 @@ class Pet:
         self.last_walk = time.time()
         self.draw_status()
         self.draw_bubble()
+        self.fx_activity_sync()
+        if s == "done" and prev != "done":
+            self.fx_celebrate()
 
     def place(self, lane_x):
         nl = self.px(lane_x)
@@ -1233,6 +1840,7 @@ class Pet:
         for i, ln in enumerate(lines):
             c.create_text(x0 + 8, y0 + 3 + i * 13 + 6, text=ln, anchor="w", fill="#1f1d1b", font=self.f_mono, tags="bubble")
         c.tag_raise("bubble")
+        self.stack()
 
     # ---------- linha de status + uso ----------
     def usage_segments(self):
@@ -1303,7 +1911,7 @@ class Pet:
                 c.create_rectangle(xl, 27, xl + (xr - xl) * min(pct, 1), 34, fill=col, width=0, tags="status")
             c.create_text(xl, 39, text=self.fit(sub, self.f_small, BLOCK_W), anchor="nw", fill=FG3, font=self.f_small, tags="status")
             xr = xl - 16
-        x0 = self.cx0 + self.carea_w + 14
+        x0 = self.sx + self.scw + 14
         limit = xr - 4  # texto do meio vai ate o primeiro bloco de uso
         # linha 1: projeto (ou fichas das sessoes) + estado
         y1 = 19
@@ -1349,9 +1957,7 @@ class Pet:
         if text:
             c.create_text(x0 + 16, y2, text=self.fit(text, self.f_mono, limit - x0 - 16 - task_w), anchor="w", fill=FG2, font=self.f_mono, tags="status")
         else:
-            src = ("API" + (" · %s" % self.api_time.strftime("%H:%M") if self.api_time else "")) if self.data else "estimativa · API: %s" % (self.status or "aguardando")
-            if self.plan:
-                src += " · plano " + self.plan
+            src = self.source_text()
             c.create_text(x0 + 16, y2, text=self.fit(src, self.f_small, limit - x0 - 16 - task_w), anchor="w", fill=FG3, font=self.f_small, tags="status")
 
     def draw_status(self, label=None):
@@ -1443,12 +2049,52 @@ class Pet:
         for r in weeks:
             row(y, *r)
             y += 46
-        src = ("API" + (" · %s" % self.api_time.strftime("%H:%M:%S") if self.api_time else "")) if self.data else "estimativa · API: %s" % (self.status or "aguardando")
-        if self.plan:
-            src += " · plano " + self.plan
+        src = self.source_text(seconds=True)
         c.create_text(PAD + ox, y + 2, text=src, anchor="nw", fill=FG3, font=self.f_small, tags="card")
 
     # ---------- dados ----------
+    USAGE_KEYS = ("five_hour", "seven_day", "seven_day_sonnet", "seven_day_opus", "seven_day_oauth_apps")
+
+    def remember_usage(self, data):
+        """Guarda o ultimo valor real da API (so as janelas de uso) para sobreviver a falhas e reinicios."""
+        keep = {k: data[k] for k in self.USAGE_KEYS if isinstance(data.get(k), dict)}
+        self.cfg["last_usage"] = {"data": keep, "at": time.time()}  # gravado em disco pela thread principal (after_usage)
+
+    def load_cached_usage(self):
+        lu = self.cfg.get("last_usage")
+        if not isinstance(lu, dict) or not isinstance(lu.get("data"), dict):
+            return
+        now = datetime.now(timezone.utc)
+        ok = False
+        for key in ("five_hour", "seven_day"):
+            w = cb.window_of(lu["data"], key)
+            if w and w[1] and w[1] > now:
+                ok = True
+        if ok:
+            self.data = lu["data"]
+            self.api_time = datetime.fromtimestamp(lu.get("at", time.time()))
+            self.status = "salvo"
+            self.last_api = float(lu.get("at", 0))  # nao consulta a API de novo antes do intervalo
+
+    def auto_calibrate(self):
+        """Com a API disponivel, ajusta os limites da estimativa local para que ela fique coerente com o valor real."""
+        L = self.local
+        w5, w7 = cb.window_of(self.data, "five_hour"), cb.window_of(self.data, "seven_day")
+        if L and w5 and w5[0] >= 5 and L["used"] > 0:
+            self.cfg["limit"] = int(L["used"] / (w5[0] / 100.0))
+        if L and w7 and w7[0] >= 3 and L["week"] > 0:
+            self.cfg["week_limit"] = int(L["week"] / (w7[0] / 100.0))
+
+    def source_text(self, seconds=False):
+        if self.data:
+            t = self.api_time.strftime("%H:%M:%S" if seconds else "%H:%M") if self.api_time else ""
+            s = "API · %s" % t if not self.status else "último valor da API · %s · %s" % (t, self.status)
+        else:
+            s = "estimativa · API: %s" % (self.status or "aguardando")
+        if self.plan:
+            s += " · plano " + self.plan
+        return s
+
     def refresh_usage(self, force=False):
         if self.usage_busy:
             return
@@ -1461,14 +2107,23 @@ class Pet:
             self.err = ""
         except Exception as ex:  # noqa: BLE001
             self.err = str(ex)
-        if force or time.time() - self.last_api >= 60:
-            self.last_api = time.time()
+        now = time.time()
+        if now >= self.api_backoff and now - self.last_api >= (30 if force else USAGE_POLL):
+            self.last_api = now
             try:
-                self.data, self.status, self.plan = cb.fetch_api()
-                if self.data:
-                    self.api_time = datetime.now()
+                data, status, plan = cb.fetch_api()
             except Exception as ex:  # noqa: BLE001
-                self.data, self.status = None, str(ex)
+                data, status, plan = None, str(ex), self.plan
+            self.plan = plan or self.plan
+            if data:
+                self.data, self.status, self.api_time = data, "", datetime.now()
+                self.remember_usage(data)
+                self.auto_calibrate()
+            else:
+                # falhou (429, rede, token): mantem o ULTIMO valor real da API em vez de uma estimativa ruim
+                self.status = status
+                if status.startswith("API 429"):
+                    self.api_backoff = now + 600  # respeita o limite de requisicoes: espera 10 min
         self.usage_busy = False
         try:
             self.root.after(0, self.after_usage)
@@ -1476,6 +2131,7 @@ class Pet:
             pass
 
     def after_usage(self):
+        self.save()
         self.draw_status()
         if self.cfg["expanded"]:
             self.draw_card()
@@ -1500,6 +2156,11 @@ class Pet:
         s = self.w["state"]
         if s != self.state:
             self.set_state(s)
+        hs = self.w.get("helpers") or []
+        sig = tuple((h["id"], h["state"]) for h in hs)
+        if sig != self.helper_sig:
+            self.helper_sig = sig
+            self.sync_helpers(hs)
         if (old.get("project"), old.get("sessions"), old.get("tasks")) != (self.w.get("project"), self.w.get("sessions"), self.w.get("tasks")):
             self.draw_top()
         if old.get("action") != self.w.get("action") or old.get("busy") != self.w.get("busy"):
