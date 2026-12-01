@@ -12,8 +12,6 @@
 
 ![PETAI](docs/img/ru/preview.gif)
 
-![Режим карточки PETAI: Claude и Codex болтают](docs/img/ru/card.png)
-
 ![Режим полосы PETAI: Claude и Codex за работой](docs/img/ru/bar.png)
 
 ![Два маскота рассказывают друг другу шутку](docs/img/ru/joke.png)

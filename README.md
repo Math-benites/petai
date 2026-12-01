@@ -12,8 +12,6 @@
 
 ![PETAI](docs/img/en/preview.gif)
 
-![PETAI card mode: Claude and Codex chatting](docs/img/en/card.png)
-
 ![PETAI bar mode with Claude and Codex working](docs/img/en/bar.png)
 
 ![The two mascots telling each other a joke](docs/img/en/joke.png)

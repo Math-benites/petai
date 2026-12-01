@@ -12,8 +12,6 @@
 
 ![PETAI](docs/img/de/preview.gif)
 
-![PETAI-Kartenmodus: Claude und Codex im Gespräch](docs/img/de/card.png)
-
 ![PETAI-Leistenmodus mit arbeitenden Claude und Codex](docs/img/de/bar.png)
 
 ![Die beiden Maskottchen erzählen sich gegenseitig einen Witz](docs/img/de/joke.png)

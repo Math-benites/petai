@@ -12,8 +12,6 @@
 
 ![PETAI](docs/img/ja/preview.gif)
 
-![PETAI カードモード: Claude と Codex のおしゃべり](docs/img/ja/card.png)
-
 ![Claude と Codex が作業中の PETAI バーモード](docs/img/ja/bar.png)
 
 ![2体のマスコットがお互いにジョークを言い合う様子](docs/img/ja/joke.png)
