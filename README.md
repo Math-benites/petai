@@ -4,6 +4,8 @@ Barra de consumo do **Claude Code** para Windows, sempre no topo, com um mascote
 
 - Uso da **sessão de 5h** e dos **limites semanais** (7d), com tempo até o reset.
 - Mascote animado: lendo, escrevendo, rodando comandos, testes, commit, pensando, erro, pronto, dormindo, piadas aleatórias.
+- O mascote também avisa quando a conversa está sendo **compactada** (`/compact` ou automática) e quando o
+  **contexto está quase cheio** (≥ 90%), lendo só os transcripts.
 - Mini-cenário com sol, lua e estrelas que acompanha a hora real.
 - **Clima real** na cena (limpo, nublado, neblina, chuva, neve, tempestade) e **efeitos visuais**: vagalumes e
   estrelas cadentes à noite, estrelas piscando, nuvens à deriva, faíscas enquanto o Claude trabalha, brilho ao
@@ -36,6 +38,28 @@ Requer Windows 10/11 e Python 3 com tkinter. Se não houver Python, o `Instalar.
 (`S/N`), instala o Python 3.12 pelo `winget`, só para o seu usuário e sem administrador; sem `winget`, abre a página
 de download do python.org. Como o instalador é um script Python (sem `.exe`
 próprio), ele não aciona o bloqueio de antivírus a executáveis desconhecidos.
+
+## Atualizações automáticas
+
+O app verifica o repositório 20 s depois de abrir e a cada 6 h (um `GET` ao arquivo `VERSION`). Se houver versão
+maior, baixa o pacote, valida, troca os arquivos e **reinicia sozinho no mesmo lugar da tela**, avisando
+"Atualizado para vX". Menu do botão direito: "Atualizações automáticas" (liga/desliga), "Verificar atualizações agora" e
+"Reverter última atualização" (a versão anterior fica em `.backup`).
+
+Como é feito com segurança (veja [`updater.py`](updater.py)):
+
+- só o repositório `Math-benites/cclaude` e hosts do GitHub são aceitos, inclusive nos redirecionamentos;
+- o pacote precisa bater, arquivo por arquivo, com o `MANIFEST.sha256` (SHA-256); caminhos suspeitos, `..` e entradas
+  fora da pasta são rejeitados; só se instalam `.py`, `.pyw`, `.svg`, `.md`, `.txt`, `LICENSE` e `VERSION`
+  (nunca `.exe`, `.dll`, `.cmd`);
+- a sintaxe dos `.py`/`.pyw` é checada antes de instalar, e qualquer falha deixa a instalação como estava;
+- uma pasta com `.git` (cópia de desenvolvimento) nunca é atualizada.
+
+**Limite honesto:** a autenticidade vem do HTTPS do GitHub e da conta dona do repositório. O manifesto protege contra
+download corrompido, não contra quem controla o repositório. Se isso não serve para você, desligue as atualizações
+automáticas no menu.
+
+**Publicar uma versão nova (mantenedor):** edite `VERSION`, rode `python tools/make_manifest.py`, faça commit e push.
 
 ## Como rodar (sem instalar)
 

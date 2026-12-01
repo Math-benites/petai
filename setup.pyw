@@ -26,9 +26,12 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 APP = "ClaudePet"
-VERSION = "1.0.0"
+try:
+    VERSION = (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip() or "1.0.0"
+except OSError:
+    VERSION = "1.0.0"
 PUBLISHER = "Math-benites"
-FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "setup.pyw", "README.md", "LICENSE"]
+FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 DIRS = ["pet-assets"]
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\%s" % APP

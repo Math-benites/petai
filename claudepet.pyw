@@ -10,6 +10,7 @@ import math
 import os
 import random
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -23,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
 import tray  # noqa: E402  (icone na bandeja do Windows, so ctypes)
+import updater  # noqa: E402  (atualizacao automatica a partir do repositorio)
 
 ASSETS = HERE / "pet-assets"
 PROJ = cb.PROJ
@@ -71,6 +73,7 @@ QUIPS = ["*se espreguiça*", "Pronto quando você estiver", "Bom dia pra program
 
 
 SHOW_FLAG = CFG_DIR / "show.flag"
+UPDATED_FLAG = CFG_DIR / "updated.flag"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "ClaudePet"
 
@@ -407,6 +410,7 @@ class Watcher:
 
     def __init__(self):
         self.cache = {}
+        self.big_window = False  # True quando algum contexto passou de 200k tokens => janela de 1M
         self.result = dict(state="asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
 
     def helpers_for(self, f, now):
@@ -456,15 +460,43 @@ class Watcher:
         if st.st_size > self.TAIL:
             lines = lines[1:]
         entries = []
+        compact_pos, compact_ts = None, None  # ultima compactacao: posicao (qtd de mensagens antes) e instante
         for ln in lines:
-            if '"message"' not in ln:
+            is_boundary = "compact_boundary" in ln
+            if '"message"' not in ln and not is_boundary:
                 continue
             try:
                 e = json.loads(ln)
             except ValueError:
                 continue
+            if is_boundary and e.get("type") == "system" and e.get("subtype") == "compact_boundary":
+                compact_pos = len(entries)
+                try:
+                    compact_ts = datetime.fromisoformat(str(e.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    compact_ts = st.st_mtime  # sem timestamp no registro: usa a hora de gravacao do arquivo
+                continue
             if e.get("type") in ("assistant", "user") and (sub or not e.get("isSidechain")):
                 entries.append(e)
+        info.update(compact_ts=compact_ts, compact_cmd=False, ctx=0, ctx_max=0)
+        if compact_pos is not None:  # /compact manual em andamento: comando depois da ultima compactacao, sem nova fronteira
+            for e in entries[compact_pos:]:
+                c = (e.get("message") or {}).get("content")
+                if e["type"] == "user" and isinstance(c, str) and "<command-name>/compact" in c:
+                    info["compact_cmd"] = True
+        else:
+            for e in entries[-6:]:
+                c = (e.get("message") or {}).get("content")
+                if e["type"] == "user" and isinstance(c, str) and "<command-name>/compact" in c:
+                    info["compact_cmd"] = True
+        # tamanho do contexto = tokens do prompt da ultima resposta (entrada + cache lido + cache criado)
+        for e in entries:
+            if e["type"] == "assistant":
+                u = (e.get("message") or {}).get("usage") or {}
+                n = int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0)
+                if n:
+                    info["ctx"] = n
+                    info["ctx_max"] = max(info["ctx_max"], n)
         if not entries:
             self.cache[str(f)] = (key, info)
             return info
@@ -540,9 +572,23 @@ class Watcher:
                     stt, kind = "thinking", "busy"
             elif k == "text_end" and age < 8:
                 stt, kind = "done", "done"
+            action = info["action"] if kind in ("busy", "wait") else ""
+            # compactacao: /compact em andamento, ou fronteira recem-gravada (a memoria acabou de ser reorganizada)
+            cts = info.get("compact_ts")
+            if info.get("compact_cmd") and age < 900:
+                stt, kind, action = "compacting", "busy", "Compactando a conversa..."
+            elif cts and now - cts < 20:
+                stt, kind, action = "compacting", "busy", "Conversa compactada"
+            # contexto quase cheio (so quando nao ha nada mais importante acontecendo)
+            if info.get("ctx_max", 0) > 200_000 and not self.big_window:
+                self.big_window = True  # janela de 1M detectada: lembrado em disco pelo app
+            window = 1_000_000 if self.big_window else 200_000
+            ctx_pct = min(info.get("ctx", 0) / window, 9.99)
+            if stt == "idle" and ctx_pct >= 0.90 and age < 1800 and info.get("ctx"):
+                stt, kind, action = "context-nearly-full", "wait", "Contexto %d%% cheio" % round(ctx_pct * 100)
             name = os.path.basename(info["cwd"].replace("\\", "/")) or "Claude"
-            recs.append(dict(id=f.stem, name=name, st=kind, state=stt, action=info["action"] if kind == "busy" else "",
-                             tasks=info["tasks"], age=age, path=f))
+            recs.append(dict(id=f.stem, name=name, st=kind, state=stt, action=action,
+                             tasks=info["tasks"], age=age, path=f, ctx_pct=ctx_pct))
         helpers = []
         for x in recs:
             if x["age"] < 900:
@@ -564,7 +610,7 @@ class Watcher:
 class Pet:
     def __init__(self):
         self.cfg = dict(x=None, y=None, topmost=True, compact=False, expanded=False, limit=0, week_limit=1900000, gags=True,
-                        mode="bar", bar_x=None, bar_y=0, bar_w=0)
+                        mode="bar", bar_x=None, bar_y=0, bar_w=0, auto_update=True, ctx_big=False)
         try:
             self.cfg.update(json.loads(CFG.read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -596,6 +642,7 @@ class Pet:
         self.set_layout()
         self.height = self.base_h
         x, y = self.initial_pos()
+        self.last_pos = (x, y)
         r.geometry("%dx%d+%d+%d" % (self.win_w, self.height, x, y))
         self.c = tk.Canvas(r, width=self.win_w, height=self.height, bg="#181614", highlightthickness=0)
         self.c.pack(fill="both", expand=True)
@@ -613,6 +660,10 @@ class Pet:
 
         self.sprites = {}
         self.watcher = Watcher()
+        self.watcher.big_window = bool(self.cfg.get("ctx_big"))
+        self.version = updater.local_version(HERE)
+        self.update_busy = False
+        self.last_pos = None
         self.w = self.watcher.result
         self.state = "asleep"
         self.char_left = self.px(CENTER_X)
@@ -661,6 +712,12 @@ class Pet:
         self.menu.add_cascade(label="Prévia do clima", menu=wxm)
         self.menu.add_command(label="Definir local do clima...", command=self.ask_weather_loc)
         self.menu.add_separator()
+        self.upd_var = tk.BooleanVar(value=bool(self.cfg.get("auto_update", True)))
+        self.menu.add_checkbutton(label="Atualizações automáticas", variable=self.upd_var, command=self.toggle_auto_update)
+        self.menu.add_command(label="Verificar atualizações agora", command=lambda: self.check_updates_async(manual=True))
+        self.menu.add_command(label="Reverter última atualização", command=self.rollback_update)
+        self.menu.add_command(label="ClaudePet v%s" % self.version, state="disabled")
+        self.menu.add_separator()
         self.menu.add_command(label="Minimizar para a bandeja", command=self.hide_to_tray)
 
         c = self.c
@@ -680,7 +737,9 @@ class Pet:
         self.root.after(60000, self.tick_minute)
         self.root.after(90, self.fx_tick)
         self.root.after(1500, self.weather_loop)
+        self.root.after(20000, self.update_loop)
         self.boot_start()
+        self.root.after(1200, self.show_update_notice)
 
     # ---------- util ----------
     def sprite(self, name):
@@ -778,6 +837,7 @@ class Pet:
         self.set_layout()
         self.cancel_walk()
         x, y = self.initial_pos()
+        self.last_pos = (x, y)
         self.height = self.base_h
         self.c.configure(width=self.win_w, height=self.height)
         self.root.geometry("%dx%d+%d+%d" % (self.win_w, self.height, x, y))
@@ -789,11 +849,24 @@ class Pet:
         self.draw_bubble()
         self.save()
 
+    def current_pos(self):
+        """Posicao atual da janela; se estiver oculta/minimizada devolve a ultima posicao valida (nunca 0,0 ou -32000)."""
+        try:
+            if not self.hidden and self.root.state() == "normal":
+                x, y = self.root.winfo_x(), self.root.winfo_y()
+                if self.vx - 3000 < x < self.vx + self.vw + 3000 and self.vy - 3000 < y < self.vy + self.vh + 3000:
+                    self.last_pos = (x, y)
+        except tk.TclError:
+            pass
+        return self.last_pos
+
     def save(self):
-        if self.mode == "bar":
-            self.cfg["bar_x"], self.cfg["bar_y"] = self.root.winfo_x(), self.root.winfo_y()
-        else:
-            self.cfg["x"], self.cfg["y"] = self.root.winfo_x(), self.root.winfo_y()
+        pos = self.current_pos()
+        if pos:
+            if self.mode == "bar":
+                self.cfg["bar_x"], self.cfg["bar_y"] = pos
+            else:
+                self.cfg["x"], self.cfg["y"] = pos
         try:
             CFG_DIR.mkdir(parents=True, exist_ok=True)
             CFG.write_text(json.dumps(self.cfg), encoding="utf-8")
@@ -801,7 +874,7 @@ class Pet:
             pass
 
     # ---------- bandeja do sistema (ao lado do volume) ----------
-    CMD_TOGGLE, CMD_MODE, CMD_TOP, CMD_PREVIEW, CMD_AUTOSTART, CMD_QUIT = 1, 2, 3, 4, 5, 9
+    CMD_TOGGLE, CMD_MODE, CMD_TOP, CMD_PREVIEW, CMD_AUTOSTART, CMD_UPDATE, CMD_QUIT = 1, 2, 3, 4, 5, 6, 9
 
     def setup_tray(self):
         self.hidden = False
@@ -824,6 +897,7 @@ class Pet:
             (self.CMD_PREVIEW, "Prévia do dia (sol passando)", False),
             None,
             (self.CMD_AUTOSTART, "Iniciar com o Windows", autostart_enabled()),
+            (self.CMD_UPDATE, "Verificar atualizações (v%s)" % self.version, False),
             None,
             (self.CMD_QUIT, "Sair", False),
         ]
@@ -860,6 +934,8 @@ class Pet:
             self.preview_day()
         elif cid == self.CMD_AUTOSTART:
             set_autostart(not autostart_enabled())
+        elif cid == self.CMD_UPDATE:
+            self.check_updates_async(manual=True)
         elif cid == self.CMD_QUIT:
             self.quit()
 
@@ -889,6 +965,85 @@ class Pet:
         for name, pct, _, real in self.usage_segments():
             parts.append("%s %.0f%%%s" % (name, pct, "" if real else "~"))
         self.tray.set_tooltip(" · ".join(parts))
+
+    # ---------- atualizacao automatica ----------
+    def toggle_auto_update(self):
+        self.cfg["auto_update"] = self.upd_var.get()
+        self.save()
+
+    def update_loop(self):
+        self.check_updates_async(manual=False)
+        self.root.after(6 * 3600 * 1000, self.update_loop)  # de novo a cada 6 h
+
+    def check_updates_async(self, manual=False):
+        if self.update_busy or (not manual and not self.cfg.get("auto_update", True)):
+            return
+        self.update_busy = True
+
+        def work():
+            try:
+                st, ver = updater.check_and_update(HERE, self.version)
+                err = None
+            except Exception as ex:  # noqa: BLE001  (rede, hash, sintaxe...: a instalacao fica como estava)
+                st, ver, err = "error", None, str(ex)
+            self.update_busy = False
+            try:
+                self.root.after(0, lambda: self.on_update_result(st, ver, err, manual))
+            except (tk.TclError, RuntimeError):
+                pass
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_update_result(self, st, ver, err, manual):
+        if st == "updated":
+            try:
+                CFG_DIR.mkdir(parents=True, exist_ok=True)
+                UPDATED_FLAG.write_text(json.dumps({"from": self.version, "to": ver}), encoding="utf-8")
+            except OSError:
+                pass
+            self.restart_app()
+        elif manual:
+            from tkinter import messagebox
+            msg = {"uptodate": "Você já está na versão mais recente (v%s)." % self.version,
+                   "dev": "Esta é uma pasta de desenvolvimento (git): use git pull para atualizar.",
+                   "error": "Não foi possível atualizar agora:\n%s" % err}.get(st, st)
+            messagebox.showinfo("ClaudePet", msg, parent=self.root)
+
+    def rollback_update(self):
+        from tkinter import messagebox
+        if updater.rollback(HERE):
+            messagebox.showinfo("ClaudePet", "Versão anterior restaurada. O app vai reiniciar.", parent=self.root)
+            self.restart_app()
+        else:
+            messagebox.showinfo("ClaudePet", "Não há atualização anterior para reverter.", parent=self.root)
+
+    def restart_app(self):
+        """Salva a posicao, abre uma nova instancia (que espera esta fechar) e encerra."""
+        self.save()
+        exe = Path(sys.executable)
+        if exe.name.lower() == "python.exe" and exe.with_name("pythonw.exe").exists():
+            exe = exe.with_name("pythonw.exe")
+        try:
+            subprocess.Popen([str(exe), str(Path(__file__).resolve()), "--restart"], cwd=str(HERE),
+                             creationflags=0x00000008 | 0x00000200, close_fds=True)  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+        except OSError:
+            return
+        self.quit()
+
+    def show_update_notice(self):
+        try:
+            info = json.loads(UPDATED_FLAG.read_text(encoding="utf-8"))
+            UPDATED_FLAG.unlink()
+        except (OSError, ValueError):
+            return
+        self.quip = "Atualizado para v%s" % info.get("to", self.version)
+        self.draw_bubble()
+
+        def clear():
+            self.quip = ""
+            self.draw_bubble()
+
+        self.root.after(10000, clear)
 
     def quit(self):
         self.save()
@@ -1787,7 +1942,7 @@ class Pet:
     def draw_bubble(self):
         c = self.c
         c.delete("bubble")
-        txt = self.w.get("action") if self.w.get("busy") else ""
+        txt = self.w.get("action") or ""
         txt = txt or self.quip
         if self.mode == "bar":  # na barra o texto fica na 2a linha, sem balao
             if txt != self._line2:
@@ -1952,7 +2107,7 @@ class Pet:
             task_w = limit - tx + 6
         # linha 2: acao atual / fala / fonte
         y2 = 40
-        action = w.get("action") if w.get("busy") else ""
+        action = w.get("action") or ""
         text = action or self.quip
         if text:
             c.create_text(x0 + 16, y2, text=self.fit(text, self.f_mono, limit - x0 - 16 - task_w), anchor="w", fill=FG2, font=self.f_mono, tags="status")
@@ -2153,6 +2308,9 @@ class Pet:
     def apply_watch(self):
         old = self.w
         self.w = dict(self.watcher.result)
+        if self.watcher.big_window and not self.cfg.get("ctx_big"):  # janela de 1M detectada: lembra
+            self.cfg["ctx_big"] = True
+            self.save()
         s = self.w["state"]
         if s != self.state:
             self.set_state(s)
@@ -2200,24 +2358,32 @@ class Pet:
         self.root.after(30000, self.tick_minute)
 
 
-def single_instance():
-    """Uma unica instancia: se ja existe, pede para ela aparecer (via arquivo-sinal) e sai."""
+def single_instance(wait=0):
+    """Uma unica instancia: se ja existe, pede para ela aparecer (via arquivo-sinal) e sai.
+    Com wait>0 (reinicio apos atualizar) espera ate esse tempo a instancia antiga fechar."""
     import ctypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.restype = ctypes.c_void_p
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
-    handle = k32.CreateMutexW(None, False, "Local\\ClaudePetSingleton")
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
-        try:
-            CFG_DIR.mkdir(parents=True, exist_ok=True)
-            SHOW_FLAG.write_text("1")
-        except OSError:
-            pass
-        return None
-    return handle
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    deadline = time.time() + wait
+    while True:
+        handle = k32.CreateMutexW(None, False, "Local\\ClaudePetSingleton")
+        if ctypes.get_last_error() != 183:  # 183 = ERROR_ALREADY_EXISTS
+            return handle
+        if time.time() >= deadline:
+            break
+        k32.CloseHandle(handle)
+        time.sleep(0.4)
+    try:
+        CFG_DIR.mkdir(parents=True, exist_ok=True)
+        SHOW_FLAG.write_text("1")
+    except OSError:
+        pass
+    return None
 
 
 if __name__ == "__main__":
-    _mutex = single_instance()
+    _mutex = single_instance(wait=15 if "--restart" in sys.argv else 0)
     if _mutex is not None:
         Pet().root.mainloop()
