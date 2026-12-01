@@ -25,14 +25,18 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import i18n  # noqa: E402
+from i18n import t as tr  # noqa: E402
+
 APP = "ClaudePet"
 try:
     VERSION = (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip() or "1.0.0"
 except OSError:
     VERSION = "1.0.0"
 PUBLISHER = "Math-benites"
-FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
-DIRS = ["pet-assets"]
+FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+DIRS = ["pet-assets", "locales"]
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\%s" % APP
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
@@ -174,23 +178,23 @@ def installed_dir():
 def check_source():
     missing = [f for f in FILES if f != "setup.pyw" and not (HERE / f).exists()] + [d for d in DIRS if not (HERE / d).is_dir()]
     if missing:
-        raise RuntimeError("Arquivos do programa nao encontrados ao lado do instalador: " + ", ".join(missing))
+        raise RuntimeError("Program files not found next to the installer: " + ", ".join(missing))
 
 
 def do_install(opts, log=print, step=lambda *_: None):
     check_source()
     dest = Path(opts["dir"]).expanduser()
-    log("Fechando o %s em execução (se houver)..." % APP)
+    log(tr("s.log_closing", APP))
     stop_running()
     step(10)
-    log("Copiando arquivos para %s" % dest)
+    log(tr("s.log_copy", dest))
     dest.mkdir(parents=True, exist_ok=True)
     for f in FILES:
         if (HERE / f).resolve() != (dest / f).resolve():
             shutil.copy2(HERE / f, dest / f)
     for d in DIRS:
         if (HERE / d).resolve() != (dest / d).resolve():
-            shutil.copytree(HERE / d, dest / d, dirs_exist_ok=True)
+            shutil.copytree(HERE / d, dest / d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     make_ico(dest / "claudepet.ico")
     step(45)
     # configuracao inicial (nao sobrescreve posicao/ajustes de uma instalacao anterior)
@@ -207,29 +211,29 @@ def do_install(opts, log=print, step=lambda *_: None):
     step(55)
     pw, script, ico = pythonw(), dest / "claudepet.pyw", dest / "claudepet.ico"
     if opts["startmenu"]:
-        log("Criando atalhos no Menu Iniciar")
+        log(tr("s.log_sm"))
         sm = start_menu_dir()
-        make_shortcut(sm / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, "Barra de uso do Claude com mascote")
-        make_shortcut(sm / ("Desinstalar %s.lnk" % APP), pw, '"%s" --uninstall' % (dest / "setup.pyw"), dest, ico, "Desinstalar o " + APP)
+        make_shortcut(sm / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
+        make_shortcut(sm / (tr("s.uninstall") + " %s.lnk" % APP), pw, '"%s" --uninstall' % (dest / "setup.pyw"), dest, ico, tr("s.desc_un", APP))
     step(70)
     if opts["desktop"]:
-        log("Criando atalho na Área de Trabalho")
+        log(tr("s.log_desk"))
         desk = folder("Desktop")
         if str(desk):
-            make_shortcut(desk / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, "Barra de uso do Claude com mascote")
+            make_shortcut(desk / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
     step(80)
     reg_set_run(bool(opts["autostart"]), dest)
-    log("Iniciar com o Windows: %s" % ("ligado" if opts["autostart"] else "desligado"))
+    log(tr("s.log_auto", tr("s.on") if opts["autostart"] else tr("s.off")))
     size = sum(p.stat().st_size for p in dest.rglob("*") if p.is_file()) // 1024
     reg_write_uninstall(dest, size)
-    log("Registrado em Aplicativos instalados (desinstalação)")
+    log(tr("s.log_reg"))
     step(100)
     return dest
 
 
 def do_uninstall(purge=False, log=print):
     dest = installed_dir() or HERE
-    log("Fechando o %s..." % APP)
+    log(tr("s.log_un_closing", APP))
     stop_running()
     reg_set_run(False, dest)
     reg_remove_uninstall()
@@ -245,7 +249,7 @@ def do_uninstall(purge=False, log=print):
     shutil.rmtree(dest, ignore_errors=True)
     if dest.exists():  # setup.pyw em uso: remove logo depois que este processo terminar
         subprocess.Popen(["cmd", "/c", "ping -n 3 127.0.0.1 >nul & rmdir /s /q \"%s\"" % dest], creationflags=NO_WINDOW)
-    log("Desinstalado.")
+    log(tr("s.log_un"))
 
 
 def launch(dest):
@@ -258,7 +262,7 @@ class Wizard:
         self.uninstall = uninstall
         self.root = tk.Tk()
         r = self.root
-        r.title("%s - %s" % (APP, "Desinstalar" if uninstall else "Instalação"))
+        r.title("%s - %s" % (APP, tr("s.title_uninstall") if uninstall else tr("s.title_install")))
         r.geometry("600x400")
         r.resizable(False, False)
         r.configure(bg="white")
@@ -283,17 +287,17 @@ class Wizard:
                 if ch != ".":
                     side.create_rectangle(26 + x * 8, 60 + y * 8, 34 + x * 8, 68 + y * 8, width=0, fill=ORANGE if ch == "O" else "#2a1f1b")
         side.create_text(85, 215, text=APP, fill="white", font=("Segoe UI", 16, "bold"))
-        side.create_text(85, 242, text="Barra de uso do Claude\ncom mascote", fill="#b9b2a8", font=("Segoe UI", 9), justify="center")
+        side.create_text(85, 242, text=tr("s.sidebar"), fill="#b9b2a8", font=("Segoe UI", 9), justify="center")
         side.create_text(85, 330, text="v%s" % VERSION, fill="#8d867c", font=("Segoe UI", 8))
         self.body = tk.Frame(r, bg="white")
         self.body.place(x=185, y=15, width=400, height=330)
         bar = tk.Frame(r, bg="#f0f0f0")
         bar.place(x=0, y=360, width=600, height=40)
-        self.btn_cancel = ttk.Button(bar, text="Cancelar", command=r.destroy)
+        self.btn_cancel = ttk.Button(bar, text=tr("s.cancel"), command=r.destroy)
         self.btn_cancel.pack(side="right", padx=10, pady=7)
-        self.btn_next = ttk.Button(bar, text="Avançar >", command=self.next)
+        self.btn_next = ttk.Button(bar, text=tr("s.next"), command=self.next)
         self.btn_next.pack(side="right", pady=7)
-        self.btn_back = ttk.Button(bar, text="< Voltar", command=self.back)
+        self.btn_back = ttk.Button(bar, text=tr("s.back"), command=self.back)
         self.btn_back.pack(side="right", padx=6, pady=7)
         self.show()
 
@@ -309,61 +313,58 @@ class Wizard:
     def show(self):
         self.clear()
         self.btn_back.state(["!disabled" if self.page > 0 and self.page < 3 else "disabled"])
-        self.btn_next.configure(text="Avançar >")
+        self.btn_next.configure(text=tr("s.next"))
         if self.uninstall:
             return self.show_uninstall()
         if self.page == 0:
-            self.label("Bem-vindo ao assistente do %s" % APP, 13, True, (6, 10))
-            self.label("Uma barra pequena e sempre visível com o uso do Claude Code (sessão de 5h e limite semanal), "
-                       "um mascote que reage ao que o Claude está fazendo, clima real e efeitos.", pad=(0, 8))
-            self.label("Este assistente instala só para o seu usuário: não pede administrador e não altera o sistema "
-                       "fora da sua pasta de perfil. Fica na bandeja do Windows, ao lado do volume.", pad=(0, 8))
-            self.label("Requisitos: Windows 10/11 e Python 3 (já detectado: %s)." % sys.version.split()[0], color="#555")
+            self.label(tr("s.welcome", APP), 13, True, (6, 10))
+            self.label(tr("s.welcome1"), pad=(0, 8))
+            self.label(tr("s.welcome2"), pad=(0, 8))
+            self.label(tr("s.welcome3", sys.version.split()[0]), color="#555")
         elif self.page == 1:
-            self.label("Local e opções", 13, True, (6, 8))
+            self.label(tr("s.opts"), 13, True, (6, 8))
             f = tk.Frame(self.body, bg="white")
             f.pack(fill="x")
             ttk.Entry(f, textvariable=self.dir).pack(side="left", fill="x", expand=True)
-            ttk.Button(f, text="Procurar...", command=self.browse).pack(side="left", padx=(6, 0))
-            for text, var in (("Atalho no Menu Iniciar", self.v_start), ("Atalho na Área de Trabalho", self.v_desktop),
-                              ("Iniciar com o Windows (recomendado)", self.v_auto),
-                              ("Clima real na cena (usa localização aproximada pelo IP)", self.v_weather)):
+            ttk.Button(f, text=tr("s.browse"), command=self.browse).pack(side="left", padx=(6, 0))
+            for text, var in ((tr("s.opt_start"), self.v_start), (tr("s.opt_desktop"), self.v_desktop),
+                              (tr("s.opt_auto"), self.v_auto), (tr("s.opt_weather"), self.v_weather)):
                 ttk.Checkbutton(self.body, text=text, variable=var).pack(anchor="w", pady=2)
-            tk.Label(self.body, text="Aparência:", bg="white", font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+            tk.Label(self.body, text=tr("s.look"), bg="white", font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
             fm = tk.Frame(self.body, bg="white")
             fm.pack(anchor="w")
-            ttk.Radiobutton(fm, text="Barra no topo da tela", variable=self.v_mode, value="bar").pack(side="left")
-            ttk.Radiobutton(fm, text="Cartão no canto", variable=self.v_mode, value="card").pack(side="left", padx=12)
+            ttk.Radiobutton(fm, text=tr("s.look_bar"), variable=self.v_mode, value="bar").pack(side="left")
+            ttk.Radiobutton(fm, text=tr("s.look_card"), variable=self.v_mode, value="card").pack(side="left", padx=12)
         elif self.page == 2:
-            self.label("Pronto para instalar", 13, True, (6, 8))
-            lines = ["Pasta: %s" % self.dir.get(),
-                     "Menu Iniciar: %s    Área de Trabalho: %s" % ("sim" if self.v_start.get() else "não", "sim" if self.v_desktop.get() else "não"),
-                     "Iniciar com o Windows: %s" % ("sim" if self.v_auto.get() else "não"),
-                     "Clima real: %s    Aparência: %s" % ("sim" if self.v_weather.get() else "não", "barra" if self.v_mode.get() == "bar" else "cartão")]
+            self.label(tr("s.ready"), 13, True, (6, 8))
+            yn = lambda v: tr("s.yes") if v.get() else tr("s.no")  # noqa: E731
+            lines = [tr("s.sum_dir", self.dir.get()),
+                     tr("s.sum_shortcuts", a=yn(self.v_start), b=yn(self.v_desktop)),
+                     tr("s.sum_auto", yn(self.v_auto)),
+                     tr("s.sum_weather", a=yn(self.v_weather), b=tr("s.bar") if self.v_mode.get() == "bar" else tr("s.card"))]
             for ln in lines:
                 self.label(ln, pad=(0, 3))
-            self.label("Se o %s já estiver aberto, ele será fechado para atualizar os arquivos." % APP, color="#555", pad=(10, 0))
-            self.btn_next.configure(text="Instalar")
+            self.label(tr("s.close_note", APP), color="#555", pad=(10, 0))
+            self.btn_next.configure(text=tr("s.install"))
         elif self.page == 3:
-            self.label("Instalação concluída", 13, True, (6, 8))
-            self.label("O %s foi instalado em:\n%s" % (APP, self.done_dir), pad=(0, 8))
-            self.label("Dica: clique no botão – da barra para minimizar para a bandeja; o botão direito no ícone da bandeja "
-                       "abre o menu. Para desinstalar: Configurações > Aplicativos instalados.", color="#555")
-            ttk.Checkbutton(self.body, text="Abrir o %s agora" % APP, variable=self.v_launch).pack(anchor="w", pady=10)
-            self.btn_next.configure(text="Concluir")
+            self.label(tr("s.done"), 13, True, (6, 8))
+            self.label(tr("s.done_body", app=APP, dir=self.done_dir), pad=(0, 8))
+            self.label(tr("s.done_tip"), color="#555")
+            ttk.Checkbutton(self.body, text=tr("s.launch_now", APP), variable=self.v_launch).pack(anchor="w", pady=10)
+            self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
 
     def show_uninstall(self):
         self.btn_back.state(["disabled"])
         if self.page == 0:
-            self.label("Desinstalar o %s" % APP, 13, True, (6, 10))
-            self.label("Isto fecha o programa e remove os arquivos, os atalhos e a inicialização com o Windows.", pad=(0, 8))
-            ttk.Checkbutton(self.body, text="Remover também as configurações (%APPDATA%\\ClaudeBar)", variable=self.v_purge).pack(anchor="w", pady=6)
-            self.btn_next.configure(text="Desinstalar")
+            self.label(tr("s.un_title", APP), 13, True, (6, 10))
+            self.label(tr("s.un_body"), pad=(0, 8))
+            ttk.Checkbutton(self.body, text=tr("s.un_purge"), variable=self.v_purge).pack(anchor="w", pady=6)
+            self.btn_next.configure(text=tr("s.uninstall"))
         else:
-            self.label("Desinstalado", 13, True, (6, 10))
-            self.label("O %s foi removido." % APP)
-            self.btn_next.configure(text="Concluir")
+            self.label(tr("s.un_done"), 13, True, (6, 10))
+            self.label(tr("s.un_done_body", APP))
+            self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
 
     def browse(self):
@@ -383,7 +384,7 @@ class Wizard:
                 try:
                     do_uninstall(self.v_purge.get())
                 except Exception as ex:  # noqa: BLE001
-                    messagebox.showerror(APP, "Falha ao desinstalar:\n%s" % ex)
+                    messagebox.showerror(APP, tr("s.err_uninstall", ex))
                     return
                 self.page = 1
                 return self.show()
@@ -402,7 +403,7 @@ class Wizard:
         self.btn_next.state(["disabled"])
         self.btn_back.state(["disabled"])
         self.btn_cancel.state(["disabled"])
-        self.label("Instalando...", 13, True, (6, 8))
+        self.label(tr("s.installing"), 13, True, (6, 8))
         pb = ttk.Progressbar(self.body, maximum=100, length=380)
         pb.pack(pady=8)
         log = tk.Text(self.body, height=9, width=48, font=("Consolas", 8), bg="#f7f7f7", relief="flat")
@@ -422,7 +423,7 @@ class Wizard:
         try:
             self.done_dir = do_install(opts, lg, step)
         except Exception as ex:  # noqa: BLE001
-            messagebox.showerror(APP, "Falha na instalação:\n%s" % ex)
+            messagebox.showerror(APP, tr("s.err_install", ex))
             self.btn_cancel.state(["!disabled"])
             self.btn_next.state(["!disabled"])
             self.page = 2
@@ -433,7 +434,8 @@ class Wizard:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Instalador do %s" % APP)
+    i18n.set_lang(i18n.detect())
+    ap = argparse.ArgumentParser(description="%s installer" % APP)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--silent", action="store_true")
     ap.add_argument("--dir", default=str(default_dir()))

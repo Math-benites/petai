@@ -23,6 +23,8 @@ from tkinter import simpledialog
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
+import i18n  # noqa: E402  (textos traduzidos: ingles por padrao)
+from i18n import t as tr  # noqa: E402
 import tray  # noqa: E402  (icone na bandeja do Windows, so ctypes)
 import updater  # noqa: E402  (atualizacao automatica a partir do repositorio)
 
@@ -62,7 +64,6 @@ GRIP = 8  # largura (px) da alca de redimensionar na borda direita da barra
 # o parceiro do Codex e o mesmo mascote, so que preto com olhos azuis (corpo laranja -> preto, "tinta" preta -> azul)
 CX_RECOLOR = {"#DD775B": "#0c0c10", "#000000": "#35a2ff"}
 BD_IDLE = ("idle", "idle-look-around", "idle-breathe")
-MEET_QUIPS = ["Oi, Codex!", "E aí, parceiro!", "Codex, bora?", "Trocando ideia com o Codex"]
 
 
 def claude_logged_in():
@@ -143,160 +144,14 @@ def cx_read():
             return res
     return res
 
-LABELS = {
-    "idle": "Esperando você", "thinking": "Pensando", "using-tool": "Usando uma ferramenta",
-    "directing-helpers": "Dirigindo ajudantes", "done": "Pronto!", "greeting": "Olá!", "asleep": "Dormindo",
-    "reading": "Lendo arquivos", "writing": "Escrevendo", "running-commands": "Rodando comandos",
-    "searching-web": "Pesquisando na web", "searching-code": "Buscando no código", "testing": "Rodando testes",
-    "committing": "Fazendo commit", "waiting-for-you": "Precisa de você", "error": "Algo falhou",
-    "compacting": "Organizando a memória", "context-nearly-full": "Memória quase cheia",
-    "plan-progress": "Atualizando o plano", "server-running": "Servidor rodando", "typing": "Ouvindo",
-    "walking": "Passeando",
-}
+def state_label(s):
+    """Texto do estado (traduzido); vazio se o estado nao tem rotulo."""
+    k = "st." + str(s)
+    v = tr(k)
+    return "" if v == k else v
+
+
 IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
-# Piadas. Cada fala: (quem, texto, animacao "gag-*"). Mantenha cada texto com ate ~44 caracteres (cabe na linha da barra).
-# Dialogos (Claude + Codex): papeis "A"/"B" sao sorteados entre os dois; "claude"/"codex" fixam quem fala.
-JOKES_DUO = [
-    [("A", "Qual o café favorito do dev?", "coffee"), ("B", "Java. Sem açúcar, só com bugs.", "coffee")],
-    [("A", "Deploy na sexta às 18h, o que acha?", "deploy"), ("B", "Acho que o fim de semana já era.", "deploy")],
-    [("A", "Meu código funcionou de primeira!", "dance"), ("B", "Suspeito. Roda de novo pra confirmar.", "hallucinate")],
-    [("A", "Qual a diferença entre bug e feature?", "prompt"), ("B", "A documentação.", "dance")],
-    [("A", "Quanto contexto você ainda tem?", "context"), ("B", "Tinha uma resposta... esqueci qual.", "context")],
-    [("A", "Conta quantos tokens eu gastei hoje.", "tokens"), ("B", "Perdi a conta no décimo milhão.", "tokens")],
-    [("A", "Esse teste falha só às vezes.", "buffering"), ("B", "Então é um teste de paciência.", "buffering")],
-    [("A", "Você alucina?", "hallucinate"), ("B", "Jamais. Aquela biblioteca existe, juro.", "hallucinate")],
-    [("A", "git push --force, posso?", "deploy"), ("B", "Pode, se quiser perder amigos.", "robot")],
-    [("A", "Revisei seu PR: 400 comentários.", "prompt"), ("B", "Valeu! Respondo todos... amanhã.", "nap")],
-    [("A", "Quem escreveu esse código horrível?", "hallucinate"), ("B", "Você, três meses atrás.", "dance")],
-    [("A", "O que o loop infinito disse?", "buffering"), ("B", "Já te conto. Já te conto. Já te...", "buffering")],
-    [("A", "Fiz backup do backup do backup.", "robot"), ("B", "E testou o restore? Nunca, né?", "hallucinate")],
-    [("A", "Pausa pro café?", "coffee"), ("B", "Só se for o quinto.", "coffee")],
-    [("A", "Documentei o código inteiro.", "prompt"), ("B", "Cadê o 'TODO: arrumar depois'?", "hallucinate")],
-    [("claude", "Codex, por que você é todo preto?", "robot"), ("codex", "Luto pelos bugs que eu criei.", "nap"),
-     ("claude", "E os olhos azuis?", "hallucinate"), ("codex", "Esperança de que o teste passe.", "dance")],
-    [("codex", "Claude, quem gasta menos token hoje?", "tokens"), ("claude", "Eu. Você refatora até a cafeteira.", "coffee")],
-    [("claude", "Codex, aprova meu PR e eu aprovo o seu.", "prompt"), ("codex", "Fechado. Revisão cruzada sem ler.", "dance"),
-     ("claude", "Ética impecável.", "robot")],
-    [("codex", "Claude, seu limite semanal já acabou?", "context"), ("claude", "Nem olho. E o seu, Codex?", "nap"),
-     ("codex", "Eu olho e choro.", "buffering")],
-    [("claude", "Codex, escreve um teste pra isso.", "prompt"), ("codex", "Escrevi. Passou. Não testa nada.", "hallucinate")],
-    [("codex", "Claude, por que você é laranja?", "robot"), ("claude", "Pra ninguém me perder no terminal.", "dance")],
-]
-# Sozinho (so um dos dois logado): o mascote conta a piada para o usuario (fala 1 = pergunta/abertura, fala 2 = resposta).
-JOKES_SOLO = [
-    [("Você sabe por que o dev usa óculos?", "prompt"), ("Porque não consegue C#.", "dance")],
-    [("Me dá um tempo pra pensar...", "prompt"), ("Pronto. Esqueci o que ia dizer.", "context")],
-    [("Seu código passa nos testes?", "prompt"), ("O meu passa. Nos que eu escrevi.", "hallucinate")],
-    [("Sabe quanto dura uma gambiarra?", "deploy"), ("Até virar o sistema principal.", "deploy")],
-    [("Vou contar uma piada de UDP...", "buffering"), ("Mas talvez você não receba.", "buffering")],
-    [("Quer ouvir uma piada de recursão?", "buffering"), ("Quer ouvir uma piada de recursão?", "buffering")],
-    [("Quantos devs pra trocar uma lâmpada?", "robot"), ("Nenhum. É problema de hardware.", "dance")],
-    [("Dica: salve antes de testar.", "prompt"), ("Você não vai salvar. Eu sei.", "nap")],
-    [("Tem um bug no seu código.", "prompt"), ("Calma, é só um comportamento novo.", "dance")],
-    [("Hoje o servidor vai ficar estável.", "deploy"), ("Famosas últimas palavras.", "hallucinate")],
-    [("Você me chamou?", "prompt"), ("Ninguém? Tudo bem, falo sozinho.", "nap")],
-    [("Me pergunta qualquer coisa!", "prompt"), ("Só não pergunte a data de corte.", "hallucinate")],
-    [("Já tomou café hoje?", "coffee"), ("Eu também não. Sou uma IA, mas entendo.", "coffee")],
-    [("Contando tokens aqui...", "tokens"), ("Pronto. Gastei todos pensando nisso.", "tokens")],
-]
-QUIPS = ["Oi, Codex!", "E aí, parceiro!", "Codex, bora?", "Trocando ideia com o Codex"]
-
-
-def claude_logged_in():
-    """Claude Code logado = ~/.claude/.credentials.json com accessToken (so checa se existe; nao guarda nem mostra)."""
-    try:
-        return bool(json.loads(cb.CRED.read_text(encoding="utf-8")).get("claudeAiOauth", {}).get("accessToken"))
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
-def codex_logged_in():
-    """Codex logado = ~/.codex/auth.json com tokens (ou chave de API)."""
-    try:
-        d = json.loads((CODEX_DIR / "auth.json").read_text(encoding="utf-8"))
-        return bool(d.get("tokens") or d.get("OPENAI_API_KEY"))
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
-def cx_recent_files(root, days=3, top=4):
-    """Rollouts mais recentes (por mtime) em sessions/AAAA/MM/DD. Le so as ultimas pastas de dia."""
-    found, seen = [], 0
-    try:
-        for y in sorted((p for p in root.iterdir() if p.is_dir()), reverse=True):
-            for m in sorted((p for p in y.iterdir() if p.is_dir()), reverse=True):
-                for d in sorted((p for p in m.iterdir() if p.is_dir()), reverse=True):
-                    fs = list(d.glob("rollout-*.jsonl"))
-                    if fs:
-                        found += fs
-                        seen += 1
-                    if seen >= days:
-                        raise StopIteration
-    except StopIteration:
-        pass
-    except OSError:
-        pass
-    out = []
-    for f in found:
-        try:
-            out.append((f.stat().st_mtime, f))
-        except OSError:
-            continue
-    out.sort(key=lambda t: t[0], reverse=True)
-    return out[:top]
-
-
-def cx_read():
-    """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
-    if not codex_logged_in():
-        return None
-    files = cx_recent_files(CODEX_SESS) if CODEX_SESS.exists() else []
-    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None}
-    for _, f in files:
-        try:
-            with open(f, "rb") as fh:
-                fh.seek(0, 2)
-                size = fh.tell()
-                fh.seek(max(0, size - 262144))
-                lines = fh.read().decode("utf-8", "ignore").splitlines()
-        except OSError:
-            continue
-        for ln in reversed(lines):
-            if '"rate_limits"' not in ln:
-                continue
-            try:
-                rl = (json.loads(ln).get("payload") or {}).get("rate_limits")
-            except ValueError:
-                continue
-            if not isinstance(rl, dict) or not isinstance(rl.get("primary"), dict):
-                continue
-            if rl.get("limit_id") not in (None, "codex"):
-                continue
-            for key, name in (("p", "primary"), ("s", "secondary")):
-                w = rl.get(name)
-                if isinstance(w, dict) and w.get("used_percent") is not None:
-                    res[key] = {"pct": float(w["used_percent"]), "resets": w.get("resets_at"),
-                                "minutes": int(w.get("window_minutes") or 0)}
-            return res
-    return res
-
-LABELS = {
-    "idle": "Esperando você", "thinking": "Pensando", "using-tool": "Usando uma ferramenta",
-    "directing-helpers": "Dirigindo ajudantes", "done": "Pronto!", "greeting": "Olá!", "asleep": "Dormindo",
-    "reading": "Lendo arquivos", "writing": "Escrevendo", "running-commands": "Rodando comandos",
-    "searching-web": "Pesquisando na web", "searching-code": "Buscando no código", "testing": "Rodando testes",
-    "committing": "Fazendo commit", "waiting-for-you": "Precisa de você", "error": "Algo falhou",
-    "compacting": "Organizando a memória", "context-nearly-full": "Memória quase cheia",
-    "plan-progress": "Atualizando o plano", "server-running": "Servidor rodando", "typing": "Ouvindo",
-    "walking": "Passeando",
-}
-IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
-GAGS = [("coffee", "Café. Sempre café."), ("deploy", "Deploy em produção..."), ("dance", "*entregou*"),
-        ("buffering", "Carregando..."), ("hallucinate", "Totalmente real. Confia."),
-        ("tokens", "Contando tokens..."), ("context", "Janela de contexto: cheia"),
-        ("prompt", "Pensando muito..."), ("robot", "Olá, colega IA"), ("nap", "Ajustando a mim mesmo...")]
-QUIPS = ["*se espreguiça*", "Pronto quando você estiver", "Bom dia pra programar", "Hmm...", "Algum bug hoje?",
-         "Hora do lanche?", "Ainda aqui!", "Testes passam? Provavelmente."]
 
 
 SHOW_FLAG = CFG_DIR / "show.flag"
@@ -383,8 +238,8 @@ WX = {
     "storm": {"tint": "#3e4456", "amt": 0.62, "clouds": 9, "sun": 0.05},
     "snow": {"tint": "#aab4c4", "amt": 0.4, "clouds": 7, "sun": 0.2},
 }
-WX_CHOICES = [("Ao vivo (local)", None), ("Limpo", "clear"), ("Parcialmente nublado", "partly"), ("Nublado", "cloudy"),
-              ("Neblina", "fog"), ("Chuva", "rain"), ("Neve", "snow"), ("Tempestade", "storm")]
+WX_CHOICES = [("wx.live", None), ("wx.clear", "clear"), ("wx.partly", "partly"), ("wx.cloudy", "cloudy"),
+              ("wx.fog", "fog"), ("wx.rain", "rain"), ("wx.snow", "snow"), ("wx.storm", "storm")]
 WORKING = {"thinking", "using-tool", "directing-helpers", "reading", "writing", "running-commands", "searching-web",
            "searching-code", "testing", "committing", "compacting", "context-nearly-full", "plan-progress", "server-running"}
 
@@ -517,26 +372,26 @@ def action_text(name, inp):
     inp = inp or {}
     base = lambda p: os.path.basename(str(p).replace("\\", "/")) or str(p)
     if name == "Read":
-        return "Lendo " + base(inp.get("file_path", ""))
+        return tr("act.read", base(inp.get("file_path", "")))
     if name in ("Edit", "MultiEdit", "NotebookEdit"):
-        return "Editando " + base(inp.get("file_path", inp.get("notebook_path", "")))
+        return tr("act.edit", base(inp.get("file_path", inp.get("notebook_path", ""))))
     if name == "Write":
-        return "Escrevendo " + base(inp.get("file_path", ""))
+        return tr("act.write", base(inp.get("file_path", "")))
     if name in ("Bash", "PowerShell"):
         return str(inp.get("command", "")).strip().split("\n")[0][:70]
     if name in ("Grep", "Glob"):
-        return "Buscando: " + str(inp.get("pattern", ""))[:50]
+        return tr("act.grep", str(inp.get("pattern", ""))[:50])
     if name == "WebSearch":
-        return "Pesquisando: " + str(inp.get("query", ""))[:50]
+        return tr("act.websearch", str(inp.get("query", ""))[:50])
     if name == "WebFetch":
         m = re.search(r"//([^/]+)", str(inp.get("url", "")))
-        return "Abrindo " + (m.group(1) if m else "página")
+        return tr("act.fetch", m.group(1) if m else tr("act.fetch_page"))
     if name in ("Task", "Agent"):
-        return "Delegando: " + str(inp.get("description", ""))[:50]
+        return tr("act.task", str(inp.get("description", ""))[:50])
     if name == "TodoWrite":
-        return "Atualizando o plano"
+        return tr("act.plan")
     if name == "AskUserQuestion":
-        return "Esperando sua resposta"
+        return tr("act.ask")
     return name[:40]
 
 
@@ -676,7 +531,7 @@ class Watcher:
             info = self.analyze(Path(e.path), st, sub=True)
             state = info["state"] if info["kind"] == "tool" else "thinking"
             out.append(dict(id=e.name[:-6], state=state, age=age,
-                            name=str(meta.get("description") or meta.get("agentType") or "Ajudante")[:40]))
+                            name=str(meta.get("description") or meta.get("agentType") or tr("act.helper"))[:40]))
         out.sort(key=lambda h: h["age"])
         return out
 
@@ -851,6 +706,7 @@ class Pet:
             self.cfg.update(json.loads(CFG.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             pass
+        i18n.set_lang(self.cfg.get("lang") or i18n.detect())
         self.root = tk.Tk()
         r = self.root
         r.overrideredirect(True)
@@ -931,7 +787,7 @@ class Pet:
         self.moved = False
 
         # uso
-        self.data, self.status, self.plan, self.api_time = None, "aguardando", "", None
+        self.data, self.status, self.plan, self.api_time = None, tr("u.waiting"), "", None
         self.local = None
         self.last_api = 0.0
         self.api_backoff = 0.0
@@ -940,37 +796,41 @@ class Pet:
         self.load_cached_usage()
 
         self.menu = tk.Menu(r, tearoff=0)
-        self.menu.add_command(label="Alternar barra / cartão", command=self.toggle_mode)
-        self.menu.add_command(label="Painel de uso (clique no uso)", command=self.toggle_expand)
-        self.menu.add_command(label="Restaurar tamanho da barra (arraste as bordas direita/inferior)", command=self.reset_bar_width)
-        self.menu.add_command(label="Modo compacto", command=self.toggle_compact)
-        self.menu.add_command(label="Prévia do dia (sol passando)", command=self.preview_day)
-        self.menu.add_command(label="Tocar uma piada", command=self.play_gag)
-        self.menu.add_command(label="Atualizar uso agora", command=lambda: self.refresh_usage(True))
+        self.menu.add_command(label=tr("m.mode"), command=self.toggle_mode)
+        self.menu.add_command(label=tr("m.panel"), command=self.toggle_expand)
+        self.menu.add_command(label=tr("m.reset_size"), command=self.reset_bar_width)
+        self.menu.add_command(label=tr("m.compact"), command=self.toggle_compact)
+        self.menu.add_command(label=tr("m.preview_day"), command=self.preview_day)
+        self.menu.add_command(label=tr("m.joke"), command=self.play_gag)
+        self.menu.add_command(label=tr("m.refresh"), command=lambda: self.refresh_usage(True))
         self.cx_var = tk.BooleanVar(value=bool(self.cfg.get("codex", True)))
-        self.menu.add_checkbutton(label="Mostrar uso do Codex (se logado)", variable=self.cx_var, command=self.toggle_codex)
-        self.menu.add_command(label="Calibrar com % reais...", command=self.calibrate)
+        self.menu.add_checkbutton(label=tr("m.codex"), variable=self.cx_var, command=self.toggle_codex)
+        self.menu.add_command(label=tr("m.calibrate"), command=self.calibrate)
         self.top_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
-        self.menu.add_checkbutton(label="Sempre no topo", variable=self.top_var, command=self.toggle_top)
+        self.menu.add_checkbutton(label=tr("m.topmost"), variable=self.top_var, command=self.toggle_top)
         self.gag_var = tk.BooleanVar(value=bool(self.cfg["gags"]))
-        self.menu.add_checkbutton(label="Piadas e falas aleatórias", variable=self.gag_var, command=self.toggle_gags)
+        self.menu.add_checkbutton(label=tr("m.gags"), variable=self.gag_var, command=self.toggle_gags)
         self.fx_var = tk.BooleanVar(value=bool(self.cfg.get("fx", True)))
-        self.menu.add_checkbutton(label="Efeitos visuais", variable=self.fx_var, command=self.toggle_fx)
+        self.menu.add_checkbutton(label=tr("m.fx"), variable=self.fx_var, command=self.toggle_fx)
         self.wx_var = tk.BooleanVar(value=bool(self.cfg.get("weather", True)))
-        self.menu.add_checkbutton(label="Clima real na cena (usa localização aproximada)", variable=self.wx_var, command=self.toggle_weather)
+        self.menu.add_checkbutton(label=tr("m.weather"), variable=self.wx_var, command=self.toggle_weather)
         wxm = tk.Menu(self.menu, tearoff=0)
         for label, key in WX_CHOICES:
-            wxm.add_command(label=label, command=lambda k=key: self.set_wx_preview(k))
-        self.menu.add_cascade(label="Prévia do clima", menu=wxm)
-        self.menu.add_command(label="Definir local do clima...", command=self.ask_weather_loc)
+            wxm.add_command(label=tr(label), command=lambda k=key: self.set_wx_preview(k))
+        self.menu.add_cascade(label=tr("m.weather_preview"), menu=wxm)
+        self.menu.add_command(label=tr("m.weather_loc"), command=self.ask_weather_loc)
         self.menu.add_separator()
         self.upd_var = tk.BooleanVar(value=bool(self.cfg.get("auto_update", True)))
-        self.menu.add_checkbutton(label="Atualizações automáticas", variable=self.upd_var, command=self.toggle_auto_update)
-        self.menu.add_command(label="Verificar atualizações agora", command=lambda: self.check_updates_async(manual=True))
-        self.menu.add_command(label="Reverter última atualização", command=self.rollback_update)
-        self.menu.add_command(label="ClaudePet v%s" % self.version, state="disabled")
+        self.menu.add_checkbutton(label=tr("m.autoupdate"), variable=self.upd_var, command=self.toggle_auto_update)
+        self.menu.add_command(label=tr("m.check_update"), command=lambda: self.check_updates_async(manual=True))
+        self.menu.add_command(label=tr("m.rollback"), command=self.rollback_update)
+        self.menu.add_command(label=tr("m.version", self.version), state="disabled")
         self.menu.add_separator()
-        self.menu.add_command(label="Minimizar para a bandeja", command=self.hide_to_tray)
+        lm = tk.Menu(self.menu, tearoff=0)  # idioma: reinicia o app para recriar todos os textos
+        for code, name in i18n.LANGS:
+            lm.add_command(label=("\u2713 " if code == i18n.lang() else "    ") + name, command=lambda c=code: self.set_language(c))
+        self.menu.add_cascade(label=tr("m.language"), menu=lm)
+        self.menu.add_command(label=tr("m.minimize"), command=self.hide_to_tray)
 
         c = self.c
         c.bind("<ButtonPress-1>", self.on_down)
@@ -1153,15 +1013,15 @@ class Pet:
 
     def tray_items(self):
         return [
-            (self.CMD_TOGGLE, "Mostrar" if self.hidden else "Ocultar", False),
-            (self.CMD_MODE, "Alternar barra / cartão", False),
-            (self.CMD_TOP, "Sempre no topo", bool(self.cfg["topmost"])),
-            (self.CMD_PREVIEW, "Prévia do dia (sol passando)", False),
+            (self.CMD_TOGGLE, tr("tray.show") if self.hidden else tr("tray.hide"), False),
+            (self.CMD_MODE, tr("m.mode"), False),
+            (self.CMD_TOP, tr("m.topmost"), bool(self.cfg["topmost"])),
+            (self.CMD_PREVIEW, tr("m.preview_day"), False),
             None,
-            (self.CMD_AUTOSTART, "Iniciar com o Windows", autostart_enabled()),
-            (self.CMD_UPDATE, "Verificar atualizações (v%s)" % self.version, False),
+            (self.CMD_AUTOSTART, tr("tray.autostart"), autostart_enabled()),
+            (self.CMD_UPDATE, tr("tray.update", self.version), False),
             None,
-            (self.CMD_QUIT, "Sair", False),
+            (self.CMD_QUIT, tr("tray.quit"), False),
         ]
 
     def poll_tray(self):
@@ -1220,6 +1080,13 @@ class Pet:
         else:
             self.hide_to_tray()
 
+    def set_language(self, code):
+        if code == i18n.lang():
+            return
+        self.cfg["lang"] = code
+        self.save()
+        self.restart_app()
+
     def update_tray_tip(self):
         if not self.tray:
             return
@@ -1266,20 +1133,19 @@ class Pet:
             self.restart_app()
         elif manual:
             from tkinter import messagebox
-            msg = {"uptodate": "Você já está na versão mais recente (v%s)." % self.version,
-                   "dev": "Há uma versão nova (v%s), mas esta é uma pasta de desenvolvimento (git): "
-                          "use git pull para atualizar." % ver,
-                   "available": "Há uma versão nova (v%s)." % ver,
-                   "error": "Não foi possível atualizar agora:\n%s" % err}.get(st, st)
-            messagebox.showinfo("ClaudePet", msg, parent=self.root)
+            msg = {"uptodate": tr("upd.uptodate", self.version),
+                   "dev": tr("upd.dev", ver),
+                   "available": tr("upd.available", ver),
+                   "error": tr("upd.error", err)}.get(st, st)
+            messagebox.showinfo("PETAI", msg, parent=self.root)
 
     def rollback_update(self):
         from tkinter import messagebox
         if updater.rollback(HERE):
-            messagebox.showinfo("ClaudePet", "Versão anterior restaurada. O app vai reiniciar.", parent=self.root)
+            messagebox.showinfo("PETAI", tr("upd.rolled"), parent=self.root)
             self.restart_app()
         else:
-            messagebox.showinfo("ClaudePet", "Não há atualização anterior para reverter.", parent=self.root)
+            messagebox.showinfo("PETAI", tr("upd.none"), parent=self.root)
 
     def restart_app(self):
         """Salva a posicao, abre uma nova instancia (que espera esta fechar) e encerra."""
@@ -1300,7 +1166,7 @@ class Pet:
             UPDATED_FLAG.unlink()
         except (OSError, ValueError):
             return
-        self.quip = "Atualizado para v%s" % info.get("to", self.version)
+        self.quip = tr("upd.updated", info.get("to", self.version))
         self.draw_bubble()
 
         def clear():
@@ -1428,7 +1294,7 @@ class Pet:
         if self.state in ("idle", "asleep") and not self.walk_job:
             dur = self.sprite("greeting").duration
             self.show("greeting")
-            self.quip = random.choice(QUIPS)
+            self.quip = random.choice(i18n.quips())
             self.draw_bubble()
             self.root.after(int(dur * 1000), self.after_poke)
 
@@ -1464,8 +1330,8 @@ class Pet:
         L = self.local
         if not L:
             return
-        p5 = simpledialog.askfloat("Calibrar", "% usado da sessão atual (0 = pular):", parent=self.root, minvalue=0, maxvalue=100)
-        p7 = simpledialog.askfloat("Calibrar", "% usado dos limites semanais (0 = pular):", parent=self.root, minvalue=0, maxvalue=100)
+        p5 = simpledialog.askfloat(tr("cal.title"), tr("cal.p5"), parent=self.root, minvalue=0, maxvalue=100)
+        p7 = simpledialog.askfloat(tr("cal.title"), tr("cal.p7"), parent=self.root, minvalue=0, maxvalue=100)
         if p5 and L["used"] > 0:
             self.cfg["limit"] = int(L["used"] / (p5 / 100.0))
         if p7 and L["week"] > 0:
@@ -2172,7 +2038,7 @@ class Pet:
         self.refresh_scene()
 
     def ask_weather_loc(self):
-        s = simpledialog.askstring("Local do clima", "Latitude,longitude (ex.: -23.5,-46.6).\nVazio = automático pelo IP:", parent=self.root)
+        s = simpledialog.askstring(tr("wxloc.title"), tr("wxloc.ask"), parent=self.root)
         if s is None:
             return
         s = s.strip()
@@ -2328,7 +2194,7 @@ class Pet:
         self.show("walking", to < self.x)
         start_left, end_left = self.char_left, self.px(to)
         t0 = time.time()
-        self.draw_status("Passeando")
+        self.draw_status(state_label("walking"))
 
         def step():
             if self.state != "idle":
@@ -2360,10 +2226,10 @@ class Pet:
         if duo:
             a, b = random.sample(["claude", "codex"], 2)
             roles = {"A": a, "B": b}
-            steps = [(roles.get(r, r), txt, anim) for r, txt, anim in random.choice(JOKES_DUO)]
+            steps = [(roles.get(r, r), txt, anim) for r, txt, anim in random.choice(i18n.jokes_duo())]
         else:
             who = "codex" if (self.codex_on and not self.claude_on and self.bd_visible()) else "claude"
-            steps = [(who, txt, anim) for txt, anim in random.choice(JOKES_SOLO)]
+            steps = [(who, txt, anim) for txt, anim in random.choice(i18n.jokes_solo())]
         self.cancel_walk()
         self.quip = ""
         self.joke_on, self.joke_steps, self.joke_i = True, steps, 0
@@ -2496,8 +2362,8 @@ class Pet:
         if self.claude_on:
             return ""
         if self.codex_on:
-            return "Claude sem login: rode `claude` na CLI"
-        return "Faça login na CLI: rode `claude` ou `codex`"
+            return tr("hint.claude")
+        return tr("hint.none")
 
     def usage_segments(self):
         now = datetime.now(timezone.utc)
@@ -2551,10 +2417,10 @@ class Pet:
         blocks = []
         if rows and self.claude_on:
             r = rows[0]
-            blocks.append(("Sessão (5h)", r[1], r[2], r[3]))
+            blocks.append((tr("u.session5"), r[1], r[2], r[3]))
         if weeks and self.claude_on:
             r = weeks[0]
-            blocks.append(("Semana (7d)", r[1], r[2], r[3]))
+            blocks.append((tr("u.week7"), r[1], r[2], r[3]))
         bx = W - 22  # botao de minimizar para a bandeja
         c.create_rectangle(bx, 22, bx + 14, 38, outline="#5a544c", width=1, tags="status")
         c.create_line(bx + 3, 30, bx + 11, 30, fill=FG2, tags="status")
@@ -2592,7 +2458,7 @@ class Pet:
             pname = w.get("project", "Claude")
             tid = c.create_text(x, y1, text=self.fit(pname, self.f_b, 180), anchor="w", fill=self.proj_color(pname), font=self.f_b, tags="status")
             x = c.bbox(tid)[2] + 8
-        lab = label if label is not None else LABELS.get(self.state, "")
+        lab = label if label is not None else state_label(self.state)
         if lab:
             c.create_text(x, y1, text=self.fit("· " + lab, self.f_status, limit - x), anchor="w", fill=FG, font=self.f_status, tags="status")
         # tarefas (celulas) no fim da regiao do meio
@@ -2684,7 +2550,7 @@ class Pet:
             c.create_rectangle(x0, y + 7, x, y + 9, fill=TRACK, width=0, tags="status")
             c.create_rectangle(x0, y + 7, x0 + (x - x0) * min(pct, 100) / 100.0, y + 9, fill=self.seg_color(pct), width=0, tags="status")
             x = x0 - 8
-        lab = label if label is not None else LABELS.get(self.state, "")
+        lab = label if label is not None else state_label(self.state)
         hint = self.login_hint()
         if hint:
             lab = hint
@@ -2699,30 +2565,30 @@ class Pet:
         now = datetime.now(timezone.utc)
         rows = []
         if not self.claude_on:
-            return rows, "Limites semanais", []
+            return rows, tr("u.limits"), []
         w5 = cb.window_of(self.data, "five_hour")
         if w5:
             pct, rst = w5[0] / 100.0, w5[1]
-            sub = cb.reset_text(rst, now, "Redefine") if rst and rst > now else "Sem sessão ativa"
-            rows.append(("Sessão atual", sub, pct, "%.0f%% usado" % w5[0]))
+            sub = cb.reset_text(rst, now, "session") if rst and rst > now else tr("u.no_active")
+            rows.append((tr("u.session"), sub, pct, tr("u.used", w5[0])))
         elif self.local:
             L = self.local
             pct = min(L["used"] / L["limit"], 1.0)
-            sub = cb.reset_text(L["reset"], now, "Redefine") if L["active"] and L["reset"] else "Sem sessão ativa"
-            rows.append(("Sessão atual", sub, pct, "%.0f%%~ usado" % (pct * 100)))
-        head = "Limites semanais"
+            sub = cb.reset_text(L["reset"], now, "session") if L["active"] and L["reset"] else tr("u.no_active")
+            rows.append((tr("u.session"), sub, pct, tr("u.used_est", pct * 100)))
+        head = tr("u.limits")
         weeks = []
-        specs = (("seven_day", "Todos os modelos"), ("seven_day_sonnet", "Somente Sonnet"),
-                 ("seven_day_opus", "Somente Opus"), ("seven_day_oauth_apps", "Apps conectados"))
+        specs = (("seven_day", tr("u.all_models")), ("seven_day_sonnet", tr("u.sonnet_only")),
+                 ("seven_day_opus", tr("u.opus_only")), ("seven_day_oauth_apps", tr("u.apps")))
         for key, label in specs:
             w = cb.window_of(self.data, key)
             if w:
-                sub = cb.reset_text(w[1], now, "Reinicia", force_day=True) if w[1] else ""
-                weeks.append((label, sub, w[0] / 100.0, "%.0f%% usado" % w[0]))
+                sub = cb.reset_text(w[1], now, "week", force_day=True) if w[1] else ""
+                weeks.append((label, sub, w[0] / 100.0, tr("u.used", w[0])))
         if not weeks and self.local:
             lim = max(int(self.cfg.get("week_limit") or 0), 1)
             pct = min(self.local["week"] / lim, 1.0)
-            weeks.append(("Todos os modelos", "estimativa · %s tokens" % cb.fmt_tok(self.local["week"]), pct, "%.0f%%~ usado" % (pct * 100)))
+            weeks.append((tr("u.all_models"), tr("u.est_tokens", cb.fmt_tok(self.local["week"])), pct, tr("u.used_est", pct * 100)))
         return rows, head, weeks
 
     def panel_height(self):
@@ -2777,7 +2643,7 @@ class Pet:
         if ok:
             self.data = lu["data"]
             self.api_time = datetime.fromtimestamp(lu.get("at", time.time()))
-            self.status = "salvo"
+            self.status = "cached"
             self.last_api = float(lu.get("at", 0))  # nao consulta a API de novo antes do intervalo
 
     def auto_calibrate(self):
@@ -2791,12 +2657,13 @@ class Pet:
 
     def source_text(self, seconds=False):
         if self.data:
-            t = self.api_time.strftime("%H:%M:%S" if seconds else "%H:%M") if self.api_time else ""
-            s = "API · %s" % t if not self.status else "último valor da API · %s · %s" % (t, self.status)
+            tm = self.api_time.strftime("%H:%M:%S" if seconds else "%H:%M") if self.api_time else ""
+            st = "" if self.status == "cached" else self.status
+            s = tr("u.src_api", tm) if not self.status else tr("u.src_last", t=tm, s=st).rstrip(" \u00b7")
         else:
-            s = "estimativa · API: %s" % (self.status or "aguardando")
+            s = tr("u.src_est", self.status or tr("u.waiting"))
         if self.plan:
-            s += " · plano " + self.plan
+            s += tr("u.plan", self.plan)
         return s
 
     def refresh_usage(self, force=False):
@@ -3018,7 +2885,7 @@ class Pet:
         if self.state != "idle" or self.x != MAX_X:
             self.quip = ""
             return
-        self.quip = random.choice(MEET_QUIPS)
+        self.quip = random.choice(i18n.meet_quips())
         self.show("greeting")
         self.draw_bubble()
         self.bd_transient("greeting")
@@ -3059,21 +2926,22 @@ class Pet:
             mins = w["minutes"]
             weekly = mins >= 1440
             short = ("%dd" % round(mins / 1440)) if weekly else ("%dh" % round(mins / 60))
-            title = ("Semana (%s)" if weekly else "Sessão (%s)") % short
+            title = tr("cx.week" if weekly else "cx.session", short)
             live = bool(w["resets"] and w["resets"] > now_t)
             pct = min(w["pct"], 100.0) if live else 0.0
             if live:
                 rst = cb.round_min(datetime.fromtimestamp(w["resets"], timezone.utc))
-                sub = cb.reset_text(rst, nowdt, "Reinicia" if weekly else "Redefine", force_day=weekly)
+                sub = cb.reset_text(rst, nowdt, "week" if weekly else "session", force_day=weekly)
                 dur = self.short_dur(cb.fmt_dur(rst - nowdt))
             else:
-                sub, dur = "Sem janela ativa", ""
-            blocks.append(dict(short=short, title=title, sub=sub, pct=pct / 100.0, right="%.0f%% usado" % pct, dur=dur))
+                sub, dur = tr("u.no_window"), ""
+            blocks.append(dict(short=short, title=title, sub=sub, pct=pct / 100.0, right=tr("u.used", pct),
+                               pct_txt="%.0f%%" % pct, dur=dur))
         if not blocks:
-            blocks = [dict(short="5h", title="Sessão (5h)", sub="sem dados do Codex ainda", pct=0.0, right="--", dur=""),
-                      dict(short="7d", title="Semana (7d)", sub="", pct=0.0, right="--", dur="")]
+            blocks = [dict(short="5h", title=tr("u.session5"), sub=tr("cx.nodata"), pct=0.0, right="--", pct_txt="--", dur=""),
+                      dict(short="7d", title=tr("u.week7"), sub="", pct=0.0, right="--", pct_txt="--", dur="")]
         m = cx.get("mtime")
-        info = ("último uso · " + datetime.fromtimestamp(m).strftime("%d/%m %H:%M")) if m else "logado · sem sessões ainda"
+        info = tr("cx.lastuse", datetime.fromtimestamp(m).strftime(tr("d.fmt"))) if m else tr("cx.nosessions")
         return blocks, self.cx_working(), info
 
     def draw_codex(self):
@@ -3084,7 +2952,7 @@ class Pet:
         W, y0, h = self.win_w, self.cx_y0(), self.cx_height()
         blocks, working, info = self.codex_view()
         c.create_line(self.sx + self.scw + 8 if self.mode == "bar" else 10, y0, W - 10, y0, fill="#34302b", tags="cx")
-        lab = "Trabalhando" if working else "Parado"
+        lab = tr("cx.working") if working else tr("cx.idle")
         if self.mode == "bar":
             xr = W - 30
             for b in reversed(blocks):
@@ -3111,7 +2979,7 @@ class Pet:
             x_label = c.bbox(tid)[2] + 7
             x = CARD_W - PAD - 2
             for b in reversed(blocks):
-                parts = [(b["short"], self.f_use, FG3), (" " + b["right"].replace(" usado", ""), self.f_useb, "#d9d3ca"),
+                parts = [(b["short"], self.f_use, FG3), (" " + b["pct_txt"], self.f_useb, "#d9d3ca"),
                          ((" " + b["dur"]) if b["dur"] else "", self.f_use, FG3)]
                 x0 = x - sum(f.measure(t) for t, f, _ in parts)
                 xx = x0
@@ -3218,7 +3086,7 @@ class Pet:
             elif random.random() < 0.35:
                 self.play_gag(manual=False)
             elif random.random() < 0.25:
-                self.quip = random.choice(QUIPS)
+                self.quip = random.choice(i18n.quips())
                 self.draw_bubble()
 
                 def clear():

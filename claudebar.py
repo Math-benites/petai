@@ -16,6 +16,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tkinter import simpledialog
 
+import i18n
+from i18n import t as tr
+
 HOME = Path.home()
 PROJ = HOME / ".claude" / "projects"
 CRED = HOME / ".claude" / ".credentials.json"
@@ -25,7 +28,6 @@ WINDOW = timedelta(hours=5)
 W = 420
 H_COMPACT = 62
 ROW_H = 52
-DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 BG, TRACK, FG, FG2, LINE = "#202020", "#1b2a3a", "#f2f2f2", "#9a9a9a", "#3a3a3a"
 BLUE, AMBER, RED = "#2d7fe0", "#f0b432", "#eb554b"
@@ -71,13 +73,17 @@ def fmt_dur(td):
     return "%dh%02dm" % (mins // 60, mins % 60)
 
 
-def reset_text(rst, now, verb, force_day=False):
-    """'Redefine às 14:00 (3h54m)' ou 'Reinicia sex., 17:00 (3d 6h)'."""
+def reset_text(rst, now, kind="session", force_day=False):
+    """'Resets at 14:00 (3h54m)' or 'Resets Fri, 17:00 (3d 6h)'. kind: 'session' | 'week'."""
     loc = rst.astimezone()
     left = fmt_dur(rst - now)
+    day = tr("d.days").split(",")[loc.weekday()]
+    hm = loc.strftime("%H:%M")
+    if kind == "week":
+        return tr("u.reset_week", d=day, t=hm, left=left)
     if force_day or rst - now > timedelta(hours=20):
-        return "%s %s., %s (%s)" % (verb, DIAS[loc.weekday()], loc.strftime("%H:%M"), left)
-    return "%s às %s (%s)" % (verb, loc.strftime("%H:%M"), left)
+        return tr("u.reset_day", d=day, t=hm, left=left)
+    return tr("u.reset_at", t=hm, left=left)
 
 
 def color_for(pct):
@@ -155,18 +161,18 @@ def local_estimate(limit_tokens):
 def fetch_api():
     """Retorna (data|None, status, plano)."""
     if not CRED.exists():
-        return None, "sem credenciais", ""
+        return None, tr("api.nocred"), ""
     try:
         oauth = json.loads(CRED.read_text(encoding="utf-8")).get("claudeAiOauth", {})
     except (OSError, ValueError):
-        return None, "credenciais invalidas", ""
+        return None, tr("api.badcred"), ""
     plan = str(oauth.get("subscriptionType") or "")
     token = oauth.get("accessToken")
     if not token:
-        return None, "sem token", plan
+        return None, tr("api.notoken"), plan
     exp = oauth.get("expiresAt")
     if exp and time.time() * 1000 >= exp:
-        return None, "token expirado (rode /login no claude)", plan
+        return None, tr("api.expired"), plan
     req = urllib.request.Request(
         "https://api.anthropic.com/api/oauth/usage",
         headers={
@@ -181,11 +187,11 @@ def fetch_api():
     except urllib.error.HTTPError as e:
         return None, "API %d" % e.code, plan
     except (urllib.error.URLError, OSError):
-        return None, "sem rede", plan
+        return None, tr("api.nonet"), plan
     except ValueError:
-        return None, "resposta inesperada", plan
+        return None, tr("api.unexpected"), plan
     if not isinstance(data, dict) or (data.get("five_hour") or {}).get("utilization") is None:
-        return None, "resposta inesperada", plan
+        return None, tr("api.unexpected"), plan
     return data, "", plan
 
 
@@ -235,7 +241,7 @@ class App:
                            highlightbackground=LINE)
         self.c.pack(fill="both", expand=True)
 
-        self.data, self.status, self.plan = None, "aguardando", ""
+        self.data, self.status, self.plan = None, tr("u.waiting"), ""
         self.api_time = None
         self.local = None
         self.err = ""
@@ -244,15 +250,15 @@ class App:
         self.dx = self.dy = 0
 
         self.menu = tk.Menu(r, tearoff=0)
-        self.menu.add_command(label="Atualizar agora", command=lambda: self.refresh(force=True))
-        self.menu.add_command(label="Painel completo / compacto", command=self.toggle_expand)
-        self.menu.add_command(label="Calibrar com % reais (5h e semana)...", command=self.calibrate)
-        self.menu.add_command(label="Definir limite local de tokens...", command=self.ask_limit)
-        self.menu.add_command(label="Limite local automatico", command=self.auto_limit)
+        self.menu.add_command(label=tr("bar.refresh"), command=lambda: self.refresh(force=True))
+        self.menu.add_command(label=tr("bar.toggle"), command=self.toggle_expand)
+        self.menu.add_command(label=tr("bar.calibrate"), command=self.calibrate)
+        self.menu.add_command(label=tr("bar.setlimit"), command=self.ask_limit)
+        self.menu.add_command(label=tr("bar.autolimit"), command=self.auto_limit)
         self.top_var = tk.BooleanVar(value=bool(self.cfg["topmost"]))
-        self.menu.add_checkbutton(label="Sempre no topo", variable=self.top_var, command=self.toggle_top)
+        self.menu.add_checkbutton(label=tr("m.topmost"), variable=self.top_var, command=self.toggle_top)
         self.menu.add_separator()
-        self.menu.add_command(label="Sair", command=self.quit)
+        self.menu.add_command(label=tr("bar.quit"), command=self.quit)
 
         self.c.bind("<ButtonPress-1>", self.on_down)
         self.c.bind("<B1-Motion>", self.on_drag)
@@ -283,7 +289,7 @@ class App:
         self.draw()
 
     def ask_limit(self):
-        v = simpledialog.askinteger("Limite local (5h)", "Tokens (0 = automatico):",
+        v = simpledialog.askinteger(tr("bar.limit_title"), tr("bar.limit_ask"),
                                     parent=self.root, minvalue=0, initialvalue=self.cfg["limit"])
         if v is not None:
             self.cfg["limit"] = v
@@ -295,9 +301,9 @@ class App:
         L = self.local
         if not L:
             return
-        p5 = simpledialog.askfloat("Calibrar", "% usado da sessão atual (0 = pular):",
+        p5 = simpledialog.askfloat(tr("cal.title"), tr("cal.p5"),
                                    parent=self.root, minvalue=0, maxvalue=100)
-        p7 = simpledialog.askfloat("Calibrar", "% usado dos limites semanais (0 = pular):",
+        p7 = simpledialog.askfloat(tr("cal.title"), tr("cal.p7"),
                                    parent=self.root, minvalue=0, maxvalue=100)
         if p5 and L["used"] > 0:
             self.cfg["limit"] = int(L["used"] / (p5 / 100.0))
@@ -365,32 +371,32 @@ class App:
         if w:
             pct, rst = w[0] / 100.0, w[1]
             act = bool(rst and rst > now)
-            sub = reset_text(rst, now, "Redefine") if act else "Sem sessão ativa"
-            return dict(label="Sessão atual", sub=sub, pct=pct, right="%.0f%% usado" % w[0], real=True)
+            sub = reset_text(rst, now, "session") if act else tr("u.no_active")
+            return dict(label=tr("u.session"), sub=sub, pct=pct, right=tr("u.used", w[0]), real=True)
         L = self.local
         if L:
             pct = min(L["used"] / L["limit"], 1.0)
-            sub = reset_text(L["reset"], now, "Redefine") if L["active"] and L["reset"] else "Sem sessão ativa"
-            return dict(label="Sessão atual", sub=sub, pct=pct,
-                        right="%.0f%%~ usado" % (pct * 100), real=False)
-        return dict(label="Sessão atual", sub=self.err or "carregando...", pct=0.0, right="--", real=False)
+            sub = reset_text(L["reset"], now, "session") if L["active"] and L["reset"] else tr("u.no_active")
+            return dict(label=tr("u.session"), sub=sub, pct=pct,
+                        right=tr("u.used_est", pct * 100), real=False)
+        return dict(label=tr("u.session"), sub=self.err or tr("u.loading"), pct=0.0, right="--", real=False)
 
     def weekly_rows(self, now):
         rows = []
-        specs = (("seven_day", "Todos os modelos"), ("seven_day_sonnet", "Somente Sonnet"),
-                 ("seven_day_opus", "Somente Opus"), ("seven_day_oauth_apps", "Apps conectados"))
+        specs = (("seven_day", tr("u.all_models")), ("seven_day_sonnet", tr("u.sonnet_only")),
+                 ("seven_day_opus", tr("u.opus_only")), ("seven_day_oauth_apps", tr("u.apps")))
         for key, label in specs:
             w = window_of(self.data, key)
             if not w:
                 continue
-            sub = reset_text(w[1], now, "Reinicia", force_day=True) if w[1] else ""
-            rows.append(dict(label=label, sub=sub, pct=w[0] / 100.0, right="%.0f%% usado" % w[0], real=True))
+            sub = reset_text(w[1], now, "week", force_day=True) if w[1] else ""
+            rows.append(dict(label=label, sub=sub, pct=w[0] / 100.0, right=tr("u.used", w[0]), real=True))
         if not rows:
             wk = self.local["week"] if self.local else 0
             lim = max(int(self.cfg.get("week_limit") or 0), 1)
             pct = min(wk / lim, 1.0)
-            rows.append(dict(label="Todos os modelos", sub="estimativa · %s tokens em 7 dias" % fmt_tok(wk),
-                             pct=pct, right="%.0f%%~ usado" % (pct * 100), real=False))
+            rows.append(dict(label=tr("u.all_models"), sub=tr("u.est_week", fmt_tok(wk)),
+                             pct=pct, right=tr("u.used_est", pct * 100), real=False))
         return rows
 
     def footer(self, now, sess):
@@ -405,17 +411,17 @@ class App:
                 rem_h = (w[1] - now).total_seconds() / 3600.0
                 h100 = (1 - p) / rate
                 if h100 < rem_h:
-                    lines.append("Projeção: 100%% em %s, antes do reset" % fmt_dur(timedelta(hours=h100)))
+                    lines.append(tr("u.proj_full", fmt_dur(timedelta(hours=h100))))
                 else:
-                    lines.append("Projeção: ~%.0f%% no reset" % (min(p + rate * rem_h, 9.99) * 100))
+                    lines.append(tr("u.proj_pct", min(p + rate * rem_h, 9.99) * 100))
         if L and L["active"]:
-            lines.append("Sessão local: %s tokens · %d mensagens" % (fmt_tok(L["used"]), L["msgs"]))
+            lines.append(tr("u.local_session", tok=fmt_tok(L["used"]), n=L["msgs"]))
         if sess["real"]:
             src = "API" + (" · %s" % self.api_time.strftime("%H:%M:%S") if self.api_time else "")
         else:
-            src = "estimativa · API: %s" % (self.status or "aguardando")
+            src = tr("u.src_est", self.status or tr("u.waiting"))
         if self.plan:
-            src += " · plano " + self.plan
+            src += tr("u.plan", self.plan)
         lines.append(src)
         return lines
 
@@ -469,7 +475,7 @@ class App:
             total_h = H_COMPACT
         c.configure(highlightbackground=RED if worst >= 0.9 else LINE)
         self.resize(total_h)
-        self.root.title("ClaudeBar - " + ("API" if sess["real"] else "local (%s)" % (self.status or "aguardando")))
+        self.root.title("ClaudeBar - " + ("API" if sess["real"] else "local (%s)" % (self.status or tr("u.waiting"))))
 
     def resize(self, new_h):
         if new_h == self.height:
@@ -486,4 +492,5 @@ class App:
 
 
 if __name__ == "__main__":
+    i18n.set_lang(i18n.detect())
     App().root.mainloop()

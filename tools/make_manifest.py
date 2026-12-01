@@ -12,11 +12,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import updater  # noqa: E402
 
-SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 
 
 def main():
     rels = list(SHIP) + sorted(str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "pet-assets").glob("*") if p.is_file())
+    rels += sorted(str(p.relative_to(ROOT)).replace("\\", "/") for p in (ROOT / "locales").glob("*.py"))  # idiomas
+    rels += sorted(p.name for p in ROOT.glob("README.*.md"))  # READMEs traduzidos
     lines = []
     for rel in rels:
         updater.safe_rel(rel)  # valida extensao/caminho
