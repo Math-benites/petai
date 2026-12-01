@@ -244,6 +244,13 @@ WORKING = {"thinking", "using-tool", "directing-helpers", "reading", "writing", 
            "searching-code", "testing", "committing", "compacting", "context-nearly-full", "plan-progress", "server-running"}
 
 
+def moon_phase(dt):
+    """Fase da lua: 0 = nova, 0.5 = cheia (mes sinodico a partir da lua nova de 2000-01-06 18:14 UTC)."""
+    ref = datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc)
+    days = (dt - ref).total_seconds() / 86400.0
+    return (days % 29.530588853) / 29.530588853
+
+
 def wx_kind(code):
     if code == 0:
         return "clear"
@@ -1512,6 +1519,36 @@ class Pet:
                 c.coords(iid, a, y0, b, y1)
                 c.itemconfigure(iid, state="normal")
 
+    def moon_lat(self):
+        loc = self.cfg.get("weather_loc") or self.cfg.get("loc") or {}
+        try:
+            return float(loc.get("lat", 1))
+        except (TypeError, ValueError):
+            return 1.0
+
+    def draw_moon(self, mx, my, sky, mc):
+        """Lua com a fase real do dia (hemisferio sul inverte o lado iluminado), halo e lado escuro com luz da Terra."""
+        phase = moon_phase(datetime.now(timezone.utc))
+        south = self.moon_lat() < 0
+        self.orb(mx, my, 27, mix(sky[1], "#cfd8ff", 0.16 * mc))
+        self.orb(mx, my, 18, mix(sky[1], "#cfd8ff", 0.24 * mc))
+        rad, k = 12, math.cos(2 * math.pi * phase)
+        lit = mix(sky[1], "#f6efd2", mc)
+        for dy in range(-rad, rad + 1, 3):
+            w = round(math.sqrt(max(rad * rad - dy * dy, 0)) / 3) * 3
+            if w <= 0:
+                continue
+            self.R(mx - w, my + dy, w * 2, 3, mix(sky[1], "#8a93b8", 0.34 * mc))  # parte escura (luz da Terra)
+            a, b = (k * w, w) if phase < 0.5 else (-w, -k * w)
+            if south:
+                a, b = -b, -a
+            a, b = round(a / 3) * 3, round(b / 3) * 3
+            if b > a:
+                self.R(mx + a, my + dy, b - a, 3, lit)
+        if 0.38 < phase < 0.62:  # lua cheia: crateras
+            for cx_, cy_, cw_ in ((-6, -3, 6), (3, 3, 6), (-3, 6, 3), (6, -6, 3)):
+                self.R(mx + cx_, my + cy_, cw_, 3, mix(sky[1], "#d4c9a2", mc))
+
     def draw_backdrop(self):
         c = self.c
         c.delete("bg")
@@ -1564,11 +1601,7 @@ class Pet:
         mt = (h - 19.5) / 10 if h >= 19.5 else (h + 4.5) / 10 if h < 5.5 else -1
         if 0 <= mt <= 1:
             mx, my = arc(mt)
-            self.orb(mx, my, 27, mix(sky[1], "#cfd8ff", 0.14 * clarity))
-            for dx, dy, w in [(2, 0, 4), (1, 1, 6), (0, 2, 8), (0, 3, 8), (0, 4, 8), (0, 5, 8), (1, 6, 6), (2, 7, 4)]:
-                self.R(mx - 12 + dx * 3, my - 12 + dy * 3, w * 3, 3, mix(sky[1], "#efe3c2", clarity))
-            self.R(mx - 3, my - 3, 6, 6, mix(sky[1], "#d9cba6", clarity))
-            self.R(mx + 3, my + 6, 3, 3, mix(sky[1], "#d9cba6", clarity))
+            self.draw_moon(mx, my, sky, max(clarity, 0.6))  # as nuvens (desenhadas depois) ja cobrem a lua; nao a deixam cinza
         if p["cloud"] > 0.02:
             cc = mix(sky[2], p["cloudc"], min(1, 0.9 * p["cloud"]))
             for off in tiles:
