@@ -1441,6 +1441,14 @@ class Pet:
         if kind in ("rain", "storm"):
             for i in range(40 if kind == "storm" else 28):
                 add("fxhigh", "rain", "#bcd3ee", x=random.uniform(0, 330), t0=t0 - random.uniform(0, 3), per=random.uniform(0.5, 0.8))
+            # guarda-chuva sobre o mascote: copa em degraus + cabo (posicionado em fx_update)
+            ids = []
+            for row, (half, col) in enumerate(((3, "#e0674f"), (5, "#d9534f"), (7, "#c2453f"))):
+                for seg in range(-half, half):
+                    ids.append((row, seg, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",),
+                                                           fill="#f3e2cf" if (seg + row) % 4 == 0 and row == 2 else col)))
+            ids.append((3, 0, c.create_rectangle(0, 0, 1, 1, width=0, state="hidden", tags=("fxhigh",), fill="#4a3b33")))
+            self.fx_parts.append(dict(k="umbrella", id=ids[0][2], parts=ids))
             if kind == "storm":
                 rid = add("fxhigh", "flash", "#ffffff", t0=t0, per=7)
                 c.itemconfigure(rid, stipple="gray50")
@@ -1526,6 +1534,16 @@ class Pet:
                               "#d99453" if int(p["x"]) % 2 else "#b9994f")
             elif k == "rain":
                 self.fx_place(rid, (p["x"] - 8 * ph) * sxs, (-10 + ph * 135) * sys_, max(1, round(2 * sxs)), max(3, round(7 * sys_)), mix(sky[1], "#bcd3ee", 0.65))
+            elif k == "umbrella":
+                u = max(2, round(self.cw / 26.0))
+                top = self.sy_ + 2
+                bob = u / 2.0 * math.sin(now * 2.2)
+                for row, seg, rid in p["parts"]:
+                    if row == 3:  # cabo
+                        c.coords(rid, mx - u / 2.0, top + 3 * u + bob, mx + u / 2.0, top + 3 * u + 3 * u + bob)
+                    else:
+                        c.coords(rid, mx + seg * u, top + row * u + bob, mx + (seg + 1) * u, top + (row + 1) * u + bob)
+                    c.itemconfigure(rid, state="normal")
             elif k == "snow":
                 s = max(2, round(3 * sxs))
                 self.fx_place(rid, (p["x"] + 8 * math.sin(ph * 6.283)) * sxs, (-6 + ph * 124) * sys_, s, s, "#ffffff")
