@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import updater  # noqa: E402
 
-SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "scenery.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 
 
 def main():

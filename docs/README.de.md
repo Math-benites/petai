@@ -28,6 +28,8 @@
 - **Nur einer angemeldet:** zeigt nur diesen an. **Keiner angemeldet:** zeigt keine Nutzung an und fordert dich auf: „Melde dich in der CLI an: führe `claude` oder `codex` aus“.
 - **Beide angemeldet:** Claude in der oberen Zeile, Codex darunter. Die Maskottchen teilen sich die Szene, begrüßen sich, feiern, wenn der andere fertig ist, und erzählen sich Witze. Allein erzählt das Maskottchen dir den Witz („Einen Witz erzählen“ im Menü).
 - Szene mit Sonne, Mond und Sternen in Echtzeit, **echtes Wetter** (bei Regen kommt ein Regenschirm in die Hand) und visuelle Effekte. Alles lässt sich im Menü ausschalten.
+- **Kulisse passend zum Ort:** Land (Scheune, Windmühle), Kleinstadt (Häuser, Kirche) oder Großstadt (Skyline mit erleuchteten Fenstern bei Nacht), jeweils mit oder ohne Meer (Strand, Palmen, Boot). Wird per Standort erkannt oder im Menü > *Kulisse* gewählt.
+- **100 % des Limits erreicht?** Das Maskottchen macht Kurzurlaub: Es verlässt die Szene, nur ein hängendes „bin gleich zurück“-Schild bleibt, mit festem „bin bald zurück“ in seiner Zeile, bis das Limit zurückgesetzt wird.
 - Modus **Leiste** (oben am Bildschirm, in Breite und Höhe veränderbar) oder Modus **Karte**.
 - Nur die Python-Standardbibliothek (tkinter). Kein `pip`, kein Electron.
 
@@ -67,6 +69,7 @@ Ohne Installation: **`Abrir.cmd`** (oder `pythonw claudepet.pyw`; `pythonw claud
 
 - Das Claude-Token wird aus der lokalen Datei gelesen und **nur** an `api.anthropic.com` (HTTPS) gesendet. Es wird nie gespeichert oder protokolliert. Die Codex-Anmeldung wird nur geprüft (vorhanden oder nicht) und nie irgendwohin gesendet.
 - **Wetter (optional, standardmäßig an):** fragt `ipwho.is` (deine öffentliche IP) und `api.open-meteo.com` (Breite/Länge auf ca. 11 km gerundet) ab. Um die IP-Abfrage zu vermeiden, nutze „Wetterstandort festlegen...“; zum Ausschalten deaktiviere „Echtes Wetter in der Szene (nutzt ungefähren Standort)“.
+- **Kulisse (gleicher Schalter wie das Wetter):** fragt gelegentlich `nominatim.openstreetmap.org` (Ortstyp/Einwohner) und `marine-api.open-meteo.com` (Meer in der Nähe?) mit denselben gerundeten Koordinaten (~11 km). Oder im Menü von Hand einstellen, dann wird nichts abgefragt.
 - Abgesehen vom Wetter: keine Telemetrie und keine Downloads zur Laufzeit. Die App liest nur `~\.claude` und `~\.codex` und schreibt nach `%APPDATA%\ClaudeBar`.
 - Wird als Python-Code ausgeliefert, ohne `.exe`, und löst daher keine Virenscanner-Sperren aus.
 

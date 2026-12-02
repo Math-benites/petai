@@ -28,6 +28,8 @@
 - **Só um logado:** mostra apenas esse. **Nenhum logado:** não mostra uso e pede para você rodar `claude` ou `codex` na CLI ("Faça login na CLI: rode `claude` ou `codex`").
 - **Os dois logados:** Claude na linha de cima, Codex embaixo. Os mascotes dividem a cena, se cumprimentam, comemoram quando o outro termina e contam piadas um ao outro. Sozinho, o mascote conta a piada para você ("Tocar uma piada" no menu).
 - Cena com sol, lua e estrelas em tempo real, **clima real** (a chuva vem com guarda-chuva na mão) e efeitos visuais. Tudo pode ser desligado pelo menu.
+- **Cenário de acordo com onde você está:** zona rural (celeiro, moinho), cidade pequena (casinhas, igreja) ou capital (prédios com janelas acesas à noite), cada uma com ou sem mar (praia, coqueiros, barquinho). Detectado pela localização, ou escolha no menu > *Cenário*.
+- **Chegou a 100% do limite?** O mascote tira férias rápidas: sai de cena e fica só uma placa pendurada "volto logo", com a mensagem "volto em breve" fixa na linha dele, até o limite renovar.
 - Modo **barra** (no topo da tela, com largura e altura ajustáveis) ou modo **cartão**.
 - Só biblioteca padrão do Python (tkinter). Sem `pip`, sem Electron.
 
@@ -67,6 +69,7 @@ Sem instalar: **`Abrir.cmd`** (ou `pythonw claudepet.pyw`; `pythonw claudebar.py
 
 - O token do Claude é lido do arquivo local e enviado **somente** para `api.anthropic.com` (HTTPS). Nunca é guardado nem registrado em log. O login do Codex só é verificado (existe ou não), nunca é enviado a lugar nenhum.
 - **Clima (opcional, ativado por padrão):** consulta `ipwho.is` (seu IP público) e `api.open-meteo.com` (lat/lon arredondadas para ~11 km). Para evitar a consulta do IP, use "Definir local do clima..."; para desligar, desmarque "Clima real na cena (usa localização aproximada)".
+- **Cenário (mesma chave do clima):** de vez em quando consulta `nominatim.openstreetmap.org` (tipo/população do lugar) e `marine-api.open-meteo.com` (há mar por perto) com a mesma lat/lon arredondada (~11 km). Ou defina à mão no menu e nada é consultado.
 - Exceto o clima: sem telemetria e sem downloads em tempo de execução. O app só lê `~\.claude` e `~\.codex` e grava em `%APPDATA%\ClaudeBar`.
 - Distribuído como código Python, sem `.exe`, então não dispara bloqueios de antivírus.
 

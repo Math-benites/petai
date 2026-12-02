@@ -28,6 +28,8 @@
 - **Only one signed in:** shows only that one. **Neither signed in:** shows no usage and tells you to run `claude` or `codex` in the CLI.
 - **Both signed in:** Claude on the top row, Codex below. The mascots share the scene, greet each other, celebrate when the other finishes and tell each other jokes. Alone, the mascot tells the joke to you ("Tell a joke" in the menu).
 - Scene with sun, moon and stars in real time, **real weather** (rain comes with an umbrella in hand) and visual effects. All of it can be turned off from the menu.
+- **Scenery that matches where you are:** countryside (barn, windmill), small town (houses, church) or a big city (skyline with lit windows at night), each with or without the sea (beach, palms, boat). Detected from your location, or pick it in the menu > *Scenery*.
+- **Hit 100% of a limit?** That mascot takes a quick vacation: it leaves the scene and only a hanging "be right back" sign stays, with a permanent "back soon" message in its row, until the limit resets.
 - **Bar** mode (top of the screen, resizable in width and height) or **card** mode.
 - Python standard library only (tkinter). No `pip`, no Electron.
 
@@ -67,6 +69,7 @@ Without installing: **`Abrir.cmd`** (or `pythonw claudepet.pyw`; `pythonw claude
 
 - The Claude token is read from the local file and sent **only** to `api.anthropic.com` (HTTPS). It is never stored or logged. The Codex login is only checked (exists or not), never sent anywhere.
 - **Weather (optional, on by default):** queries `ipwho.is` (your public IP) and `api.open-meteo.com` (lat/lon rounded to ~11 km). To avoid the IP lookup use "Set weather location..."; to turn it off, untick "Real weather in the scene".
+- **Scenery (same switch as weather):** once in a while it asks `nominatim.openstreetmap.org` (place type/population) and `marine-api.open-meteo.com` (is there sea nearby) with the same rounded lat/lon (~11 km). Or set it by hand in the menu and nothing is queried.
 - Apart from weather: no telemetry and no downloads at runtime. The app only reads `~\.claude` and `~\.codex` and writes to `%APPDATA%\ClaudeBar`.
 - Shipped as Python code, no `.exe`, so it does not trigger antivirus blocks.
 

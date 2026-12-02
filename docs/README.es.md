@@ -28,6 +28,8 @@
 - **Solo uno con sesión iniciada:** muestra solo ese. **Ninguno con sesión iniciada:** no muestra uso y te indica: "Inicia sesión en la CLI: ejecuta `claude` o `codex`".
 - **Ambos con sesión iniciada:** Claude en la fila superior, Codex debajo. Las mascotas comparten la escena, se saludan, celebran cuando la otra termina y se cuentan chistes. Si está sola, la mascota te cuenta el chiste a ti ("Contar un chiste" en el menú).
 - Escena con sol, luna y estrellas en tiempo real, **clima real** (la lluvia llega con paraguas en mano) y efectos visuales. Todo se puede desactivar desde el menú.
+- **Escenario según dónde estés:** campo (granero, molino), pueblo (casas, iglesia) o gran ciudad (edificios con ventanas encendidas de noche), con o sin mar (playa, palmeras, barquito). Se detecta por tu ubicación o se elige en el menú > *Escenario*.
+- **¿Llegó al 100% del límite?** Esa mascota se toma unas vacaciones rápidas: sale de escena y queda solo un cartel colgado "vuelvo enseguida", con un mensaje fijo de "vuelvo pronto" en su fila, hasta que el límite se renueve.
 - Modo **barra** (parte superior de la pantalla, con ancho y alto ajustables) o modo **tarjeta**.
 - Solo biblioteca estándar de Python (tkinter). Sin `pip`, sin Electron.
 
@@ -67,6 +69,7 @@ Sin instalar: **`Abrir.cmd`** (o `pythonw claudepet.pyw`; `pythonw claudebar.py`
 
 - El token de Claude se lee del archivo local y se envía **solo** a `api.anthropic.com` (HTTPS). Nunca se guarda ni se registra. De la sesión de Codex solo se comprueba si existe, nunca se envía a ninguna parte.
 - **Clima (opcional, activado por defecto):** consulta `ipwho.is` (tu IP pública) y `api.open-meteo.com` (lat/lon redondeadas a ~11 km). Para evitar la consulta de IP usa "Definir ubicación del clima..."; para desactivarlo, desmarca "Clima real en la escena (usa ubicación aproximada)".
+- **Escenario (mismo interruptor que el clima):** de vez en cuando consulta `nominatim.openstreetmap.org` (tipo/población del lugar) y `marine-api.open-meteo.com` (¿hay mar cerca?) con la misma lat/lon redondeada (~11 km). O defínelo a mano en el menú y no se consulta nada.
 - Salvo el clima: sin telemetría y sin descargas en ejecución. La aplicación solo lee `~\.claude` y `~\.codex` y escribe en `%APPDATA%\ClaudeBar`.
 - Se distribuye como código Python, sin `.exe`, por lo que no activa bloqueos del antivirus.
 

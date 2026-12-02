@@ -23,6 +23,7 @@ from tkinter import simpledialog
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
+import scenery  # noqa: E402  (ambiente do cenario: rural/cidade/capital, com ou sem mar)
 import i18n  # noqa: E402  (textos traduzidos: ingles por padrao)
 from i18n import t as tr  # noqa: E402
 import tray  # noqa: E402  (icone na bandeja do Windows, so ctypes)
@@ -953,6 +954,7 @@ class Pet:
         self.api_backoff = 0.0
         self.usage_busy = False
         self.busy_since = 0.0
+        self.limit_claude = self.limit_codex = False
         self.err = ""
         self.load_cached_usage()
 
@@ -980,6 +982,16 @@ class Pet:
             wxm.add_command(label=tr(label), command=lambda k=key: self.set_wx_preview(k))
         self.menu.add_cascade(label=tr("m.weather_preview"), menu=wxm)
         self.menu.add_command(label=tr("m.weather_loc"), command=self.ask_weather_loc)
+        envm = tk.Menu(self.menu, tearoff=0)
+        self.env_u, self.env_s = tk.StringVar(value=self.cfg.get("env_urban") or "auto"), tk.StringVar(value={None: "auto", True: "yes", False: "no"}[self.cfg.get("env_sea")])
+        for key, lab in (("auto", "env.auto"), ("rural", "env.rural"), ("town", "env.town"), ("city", "env.city")):
+            envm.add_radiobutton(label=tr(lab), value=key, variable=self.env_u,
+                                 command=lambda: self.set_env("env_urban", None if self.env_u.get() == "auto" else self.env_u.get()))
+        envm.add_separator()
+        for key, lab in (("auto", "env.sea_auto"), ("yes", "env.sea_yes"), ("no", "env.sea_no")):
+            envm.add_radiobutton(label=tr(lab), value=key, variable=self.env_s,
+                                 command=lambda: self.set_env("env_sea", {"auto": None, "yes": True, "no": False}[self.env_s.get()]))
+        self.menu.add_cascade(label=tr("m.env"), menu=envm)
         self.menu.add_separator()
         self.upd_var = tk.BooleanVar(value=bool(self.cfg.get("auto_update", True)))
         self.menu.add_checkbutton(label=tr("m.autoupdate"), variable=self.upd_var, command=self.toggle_auto_update)
@@ -1087,6 +1099,7 @@ class Pet:
         self.c.tag_raise("char")
         self.c.tag_raise("bubble")
         self.stack()
+        self.draw_limit_signs()
 
     def preview_day(self):
         """Acelera o dia (5h -> 21h em ~20s) para ver o sol atravessar o ceu."""
@@ -1768,31 +1781,35 @@ class Pet:
                     self.R(cx, cy + 6, 54 * s, 6, cc, "cloud")
                     self.R(cx + 8 * s, cy + 12, 36 * s, 3, cc, "cloud")
             self.cloud_apply(self._cloud_off)
-        far = mix(sky[3], p["hill"][0], 0.55)
-        near = mix(p["hill"][0], "#000000", 0.18)
+        env = self.env_now()
+        if env:
+            scenery.draw(self, self.R, p, tiles, LW, h, sky, kind, env, GROUND_Y, VIEW_TOP + VIEW_H)
+        else:
+            far = mix(sky[3], p["hill"][0], 0.55)
+            near = mix(p["hill"][0], "#000000", 0.18)
 
-        def ridge(base, amp, f1, f2, ph, col):
-            for x in range(0, int(LW), 6):
-                hg = round((base + amp * math.sin(x / f1 + ph) + amp * 0.45 * math.sin(x / f2 + ph * 2)) / 3) * 3
-                self.R(x, GROUND_Y - hg, 6, hg + 1, col)
+            def ridge(base, amp, f1, f2, ph, col):
+                for x in range(0, int(LW), 6):
+                    hg = round((base + amp * math.sin(x / f1 + ph) + amp * 0.45 * math.sin(x / f2 + ph * 2)) / 3) * 3
+                    self.R(x, GROUND_Y - hg, 6, hg + 1, col)
 
-        ridge(54, 11, 83, 37, 1, far)
-        ridge(30, 8, 57, 23, 4, near)
-        tc = mix(near, "#000000", 0.3)
-        for off in tiles:
-            for x, s in TREES:
-                x += off
-                self.R(x - 3, GROUND_Y - 6 * s, 6, 6 * s, tc)
-                self.R(x - 12 * s, GROUND_Y - 18 * s, 24 * s, 9 * s, tc)
-                self.R(x - 9 * s, GROUND_Y - 27 * s, 18 * s, 9 * s, tc)
-                self.R(x - 5 * s, GROUND_Y - 36 * s, 10 * s, 9 * s, tc)
-        self.R(0, GROUND_Y, LW, 4, p["grass"][0])
-        self.R(0, GROUND_Y + 4, LW, 3, p["grass"][1])
-        self.R(0, GROUND_Y + 7, LW, VIEW_TOP + VIEW_H - GROUND_Y - 7, "#3b2f28")
-        for x in range(14, int(LW), 47):
-            self.R(x, GROUND_Y + 12 + ((x * 7) % 5), 4, 3, "#4d3e34")
-        for x in range(8, int(LW), 31):
-            self.R(x, GROUND_Y - 3, 3, 3, p["tuft"])
+            ridge(54, 11, 83, 37, 1, far)
+            ridge(30, 8, 57, 23, 4, near)
+            tc = mix(near, "#000000", 0.3)
+            for off in tiles:
+                for x, s in TREES:
+                    x += off
+                    self.R(x - 3, GROUND_Y - 6 * s, 6, 6 * s, tc)
+                    self.R(x - 12 * s, GROUND_Y - 18 * s, 24 * s, 9 * s, tc)
+                    self.R(x - 9 * s, GROUND_Y - 27 * s, 18 * s, 9 * s, tc)
+                    self.R(x - 5 * s, GROUND_Y - 36 * s, 10 * s, 9 * s, tc)
+            self.R(0, GROUND_Y, LW, 4, p["grass"][0])
+            self.R(0, GROUND_Y + 4, LW, 3, p["grass"][1])
+            self.R(0, GROUND_Y + 7, LW, VIEW_TOP + VIEW_H - GROUND_Y - 7, "#3b2f28")
+            for x in range(14, int(LW), 47):
+                self.R(x, GROUND_Y + 12 + ((x * 7) % 5), 4, 3, "#4d3e34")
+            for x in range(8, int(LW), 31):
+                self.R(x, GROUND_Y - 3, 3, 3, p["tuft"])
         if True:  # moldura do quadrado da cena
             c.create_rectangle(self.sx, self.sy_, self.sx + self.scw, self.sy_ + self.sch, outline="#121110", width=1, tags="bg")
         c.tag_lower("bg")
@@ -1803,6 +1820,20 @@ class Pet:
         self.stack()
 
     # ---------- clima e efeitos visuais (vagalumes, estrelas, nuvens, chuva, brilho...) ----------
+    def env_now(self):
+        """(urban, coast) do ambiente: escolha manual do menu ou detectado; None = cenario padrao."""
+        e = self.cfg.get("env") or {}
+        urban = self.cfg.get("env_urban") or e.get("urban")
+        if urban not in scenery.URBAN:
+            return None
+        sea = self.cfg.get("env_sea")
+        return {"urban": urban, "coast": bool(e.get("coast")) if sea is None else bool(sea)}
+
+    def set_env(self, key, val):
+        self.cfg[key] = val
+        self.save()
+        self.refresh_scene()
+
     def effective_wx(self):
         if self.wx_preview:
             return self.wx_preview
@@ -2199,6 +2230,13 @@ class Pet:
                 kind, loc = None, None
             if loc and not self.cfg.get("weather_loc"):
                 self.cfg["loc"] = loc
+            try:  # ambiente do cenario (praia/capital/rural): so de vez em quando, nao a cada consulta de clima
+                ll = loc or self.cfg.get("weather_loc") or self.cfg.get("loc")
+                if ll and scenery.need_detect(self.cfg.get("env"), ll):
+                    self.cfg["env"] = scenery.detect(ll["lat"], ll["lon"])
+                    self.root.after(0, self.refresh_scene)
+            except Exception:  # noqa: BLE001
+                pass
             if kind and kind != self.wx_live:
                 self.wx_live = kind
                 try:
@@ -2274,6 +2312,8 @@ class Pet:
         self.stack()
         if self.cfg["compact"] and self.mode != "bar":
             c.itemconfigure("char", state="hidden")
+        if self.limit_claude:
+            c.move("char", -5000, 0)  # 100% do limite: o mascote some, fica so a placa (a animacao so troca estados, nao posicao)
 
     def play_timeline(self):
         if self.anim_job:
@@ -2317,6 +2357,8 @@ class Pet:
             self.idle_job = self.root.after(int(self.cur_sprite.duration * 1000 * loops), self.next_idle)
 
     def choose_idle(self, exclude=None):
+        if self.limit_claude:
+            return "asleep"  # 100% do limite: exausto, de plaquinha
         opts = [(n, w) for n, w in IDLE_VARIANTS.items() if n != exclude]
         pick = random.random() * sum(w for _, w in opts)
         for n, w in opts:
@@ -2993,7 +3035,7 @@ class Pet:
             pname = w.get("project", "Claude")
             tid = c.create_text(x, y1, text=self.fit(pname, self.f_b, 180), anchor="w", fill=self.proj_color(pname), font=self.f_b, tags="status")
             x = c.bbox(tid)[2] + 8
-        lab = label if label is not None else state_label(self.state)
+        lab = label if label is not None else (tr("limit.status") if self.limit_claude else state_label(self.state))
         if lab:
             c.create_text(x, y1, text=self.fit("· " + lab, self.f_status, limit - x), anchor="w", fill=FG, font=self.f_status, tags="status")
         # tarefas (celulas) no fim da regiao do meio
@@ -3085,7 +3127,7 @@ class Pet:
             c.create_rectangle(x0, y + 7, x, y + 9, fill=TRACK, width=0, tags="status")
             c.create_rectangle(x0, y + 7, x0 + (x - x0) * min(pct, 100) / 100.0, y + 9, fill=self.seg_color(pct), width=0, tags="status")
             x = x0 - 8
-        lab = label if label is not None else state_label(self.state)
+        lab = label if label is not None else (tr("limit.status") if self.limit_claude else state_label(self.state))
         hint = self.login_hint()
         if hint:
             lab = hint
@@ -3266,6 +3308,7 @@ class Pet:
 
     def after_usage(self):
         self.save()
+        self.draw_limit_signs()
         if (self.claude_on_new, self.codex_on_new) != (self.claude_on, self.codex_on):
             self.claude_on, self.codex_on = self.claude_on_new, self.codex_on_new
             self.relayout()  # login/logout detectado: mostra/esconde as linhas
@@ -3273,6 +3316,73 @@ class Pet:
         self.draw_status()
         if self.cfg["expanded"]:
             self.draw_card()
+
+    @staticmethod
+    def _full(pct):
+        return pct is not None and pct >= 99.5
+
+    def limit_flags(self):
+        """(claude_no_limite, codex_no_limite): alguma janela viva em 100%."""
+        cl = False
+        if self.claude_on and self.data:
+            now = datetime.now(timezone.utc)
+            for key in ("five_hour", "seven_day"):
+                w = cb.window_of(self.data, key)
+                if w and w[1] and w[1] > now and self._full(w[0]):
+                    cl = True
+        cx = False
+        if self.codex_on and self.codex:
+            for key in ("p", "s"):
+                w = self.codex.get(key)
+                if w and w.get("resets") and w["resets"] > time.time() and self._full(w.get("pct")):
+                    cx = True
+        return cl, cx
+
+    def draw_limit_signs(self):
+        """Placa 'volto logo' ao lado de cada IA que chegou a 100% do limite (e o mascote dorme, exausto)."""
+        c = self.c
+        c.delete("lsign")
+        cl, cx = self.limit_flags()
+        changed = (cl, cx) != (self.limit_claude, self.limit_codex)
+        self.limit_claude, self.limit_codex = cl, cx
+        if changed:
+            if self.state in ("idle", "asleep") and not self.walk_job and not self.joke_on:
+                self.show_state(self.state)
+            if self.bd_visible():
+                self.bd_stop()
+                self.bd_show(self.bd_pick())
+        if not (cl or cx) or (self.mode == "card" and self.cfg["compact"]):
+            return
+        X, Y, s, u = self.act_geo()
+        fs = max(7, round(self.cw * 0.085))
+        font = tkfont.Font(family="Consolas", size=-fs, weight="bold")
+        small = tkfont.Font(family="Consolas", size=-max(6, fs - 2))
+        label = tr("limit.sign")
+        bw = max(font.measure(label), small.measure(tr("limit.by", "Claude"))) + 14
+        bh = fs + max(6, fs - 2) + 12
+        gy = Y(156)
+        cord = max(8, round(self.cw * 0.2))
+
+        def sign(cx_mid, who):
+            """So a placa (preta, letras brancas, cordinha em triangulo presa a um prego): o mascote saiu de cena."""
+            x = max(self.sx + 3, min(cx_mid - bw / 2, self.sx + self.scw - bw - 3))
+            top = gy - bh - round(self.cw * 0.18)
+            apex = (x + bw / 2, top - cord)
+            for px in (x + 4, x + bw - 4):
+                c.create_line(px, top, apex[0], apex[1], fill="#2b2b30", width=1, tags=("lsign", "fxhigh"))
+            c.create_oval(apex[0] - 2, apex[1] - 2, apex[0] + 2, apex[1] + 2, fill="#bdbdc4", width=0, tags=("lsign", "fxhigh"))
+            c.create_rectangle(x, top, x + bw, top + bh, fill="#17171b", outline="#000000", width=1, tags=("lsign", "fxhigh"))
+            for px in (x + 4, x + bw - 4):
+                c.create_oval(px - 1, top + 2, px + 1, top + 4, fill="#4a4a52", width=0, tags=("lsign", "fxhigh"))
+            c.create_text(x + bw / 2, top + 6 + fs / 2, text=label, font=font, fill="#ffffff", tags=("lsign", "fxhigh"))
+            c.create_text(x + bw / 2, top + bh - 4 - max(6, fs - 2) / 2, text=tr("limit.by", who), font=small, fill="#9a9aa6", tags=("lsign", "fxhigh"))
+
+        if cl:
+            sign(X(97.5), "Claude")
+        if cx and self.bd_visible():
+            bx, w = self.bd_geom()
+            sign(bx + w / 2, "Codex")
+        self.stack()
 
     def relayout(self):
         """Recalcula altura (linha do Codex entra/sai) e redesenha."""
@@ -3364,6 +3474,8 @@ class Pet:
         self.bd_geo = (x, top, w / spr.vw, spr)
         self.bd_ms = MiniSprite(self, spr, "bdsp")
         self.bd_ms.build(x, top, w, layer="buddy", flip=True)  # olha para o Claude (a esquerda)
+        if self.limit_codex:
+            self.c.move("buddy", -5000, 0)
         self.stack()
         if name in BD_IDLE:
             self.bd_job = self.root.after(int(spr.duration * 1000 * random.choice((1, 2))), self.bd_next_idle)
@@ -3379,6 +3491,8 @@ class Pet:
     def bd_desired(self):
         if self.cx_working():
             return "writing"
+        if self.limit_codex:
+            return "asleep"
         m = (self.codex or {}).get("mtime")
         return "idle" if (m and time.time() - m < 600) else "asleep"
 
@@ -3510,7 +3624,9 @@ class Pet:
         W, y0, h = self.win_w, self.cx_y0(), self.cx_height()
         blocks, working, info = self.codex_view()
         c.create_line(self.sx + self.scw + 8 if self.mode == "bar" else 10, y0, W - 10, y0, fill="#34302b", tags="cx")
-        if working:
+        if self.limit_codex:
+            lab = tr("limit.status")  # 100%: mensagem fixa de ferias
+        elif working:
             lab = tr("cx.working")
         elif self.bd_desired() == "asleep":
             lab = state_label("asleep") or tr("cx.idle")  # mesmo texto do Claude quando dorme
@@ -3637,7 +3753,7 @@ class Pet:
     @ticker(1000)
     def tick_1s(self):
         if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action") and not self.joke_on
-                and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"]):
+                and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"] and not self.limit_claude):
             to = round(MIN_X + random.random() * (MAX_X - MIN_X))
             if abs(to - self.x) < 45:
                 to = MIN_X if self.x > (MIN_X + MAX_X) / 2 else MAX_X
@@ -3645,14 +3761,16 @@ class Pet:
 
     @ticker(12000)
     def tick_gag(self):
-        if (self.cfg["gags"] and self.state == "idle" and not self.walk_job and not self.quip and not self.joke_on
-                and not self.w.get("action") and not self.cfg["compact"]):
-            if self.bd_visible() and random.random() < 0.3:
+        if (self.cfg["gags"] and self.state in (("idle", "asleep") if self.limit_claude else ("idle",)) and not self.walk_job
+                and not self.quip and not self.joke_on and not self.w.get("action") and not self.cfg["compact"]):
+            if self.limit_claude:
+                pass  # o mascote saiu de cena: so a placa fica
+            elif self.bd_visible() and random.random() < 0.3:
                 self.meet()
             elif random.random() < 0.35:
                 self.play_gag(manual=False)
             elif random.random() < 0.25:
-                self.quip = random.choice(i18n.quips())
+                self.quip = random.choice([tr("q.limit1"), tr("q.limit2"), tr("q.limit3")] if self.limit_claude else i18n.quips())
                 self.draw_bubble()
 
                 def clear():
