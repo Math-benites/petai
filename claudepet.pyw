@@ -286,11 +286,26 @@ def fetch_weather(cfg):
                 return None, None
             loc = {"lat": round(float(g["latitude"]), 1), "lon": round(float(g["longitude"]), 1), "at": time.time()}
     lat, lon = round(float(loc["lat"]), 1), round(float(loc["lon"]), 1)
-    w = _get_json("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&current=weather_code" % (lat, lon))
+    w = _get_json("https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&current=weather_code,precipitation,cloud_cover" % (lat, lon))
     cur = w.get("current") or {}
     if isinstance(cur.get("weather_code"), (int, float)):
-        return wx_kind(int(cur["weather_code"])), loc
+        return wx_kind_real(int(cur["weather_code"]), cur.get("precipitation"), cur.get("cloud_cover")), loc
     return None, loc
+
+
+def wx_kind_real(code, precip=None, cloud=None):
+    """Clima realista: so mostra chuva/neve se estiver precipitando de verdade (o codigo 'garoa' do modelo vem com
+    0,03 mm e nublado; o buscador mostra 'parcialmente ensolarado'). Ceu limpo/parcial/nublado vem da cobertura de nuvens."""
+    kind = wx_kind(code)
+    try:
+        wet = float(precip) >= 0.2 if precip is not None else True
+    except (TypeError, ValueError):
+        wet = True
+    if kind in ("rain", "snow") and not wet:
+        kind = "partly"  # garoa fraca/sem chuva medida: cai para o ceu
+    if kind in ("clear", "partly", "cloudy") and isinstance(cloud, (int, float)):
+        kind = "clear" if cloud < 25 else ("partly" if cloud < 85 else "cloudy")
+    return kind
 
 
 # ---------- sprites SVG (retangulos + frames alternados por opacidade) ----------
@@ -2193,7 +2208,7 @@ class Pet:
 
         threading.Thread(target=work, daemon=True).start()
 
-    @ticker(20 * 60 * 1000)
+    @ticker(15 * 60 * 1000)
     def weather_loop(self):
         self.fetch_weather_async()
 
