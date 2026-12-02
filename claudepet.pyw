@@ -3245,7 +3245,7 @@ class Pet:
                 # falhou (429, rede, token): mantem o ULTIMO valor real da API em vez de uma estimativa ruim
                 self.status = status
                 if status.startswith("API 429"):
-                    self.api_backoff = now + 600  # respeita o limite de requisicoes: espera 10 min
+                    self.api_backoff = now + 150  # 429 aqui e intermitente (Retry-After vem 0): tenta de novo em 2,5 min, nao em 10
                 else:
                     self.last_api = now - USAGE_POLL + 60  # token expirado/rede: tenta de novo em 1 min (nao e 429)
 
@@ -3495,7 +3495,12 @@ class Pet:
         W, y0, h = self.win_w, self.cx_y0(), self.cx_height()
         blocks, working, info = self.codex_view()
         c.create_line(self.sx + self.scw + 8 if self.mode == "bar" else 10, y0, W - 10, y0, fill="#34302b", tags="cx")
-        lab = tr("cx.working") if working else tr("cx.idle")
+        if working:
+            lab = tr("cx.working")
+        elif self.bd_desired() == "asleep":
+            lab = state_label("asleep") or tr("cx.idle")  # mesmo texto do Claude quando dorme
+        else:
+            lab = tr("cx.idle")
         if self.mode == "bar":
             xr = W - 30
             for b in reversed(blocks):

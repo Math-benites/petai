@@ -178,7 +178,7 @@ def fetch_api():
         headers={
             "Authorization": "Bearer " + token,
             "anthropic-beta": "oauth-2025-04-20",
-            "User-Agent": "ClaudeBar/1.0",
+            "User-Agent": "PETAI/1.5",
         },
     )
     try:
