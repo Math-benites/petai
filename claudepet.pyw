@@ -3101,6 +3101,8 @@ class Pet:
                 self.status = status
                 if status.startswith("API 429"):
                     self.api_backoff = now + 600  # respeita o limite de requisicoes: espera 10 min
+                else:
+                    self.last_api = now - USAGE_POLL + 60  # token expirado/rede: tenta de novo em 1 min (nao e 429)
         self.usage_busy = False
         try:
             self.root.after(0, self.after_usage)
