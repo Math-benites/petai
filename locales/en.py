@@ -74,6 +74,10 @@ S = {
     "q.bug2": "Found it! ...it was a feature.",
     "q.rocket": "Shipping to production!",
     "q.disco": "Build is green. Party time!",
+    "q.magic1": "Abracadabra!",
+    "q.magic2": "Ta-da! Bunny deployed!",
+    "q.wizard1": "Wizard mode: ON!",
+    "q.wizard2": "Oops. It was just a console.log.",
     "hint.none": "Sign in via the CLI: run `claude` or `codex`",
     "hint.claude": "Claude not signed in: run `claude` in the CLI",
     # --- claudebar.py (usage bar without mascot) ---

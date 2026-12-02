@@ -470,7 +470,16 @@ HEART = [".R.R.", "RRRRR", ".RRR.", "..R.."]
 PAL_HEART = {"R": "#ff5a7a"}
 NOTE = [".NN", ".N.", ".N.", "NN.", "NN."]
 NOTE_COLORS = ["#ff7ad9", "#6fe3ff", "#ffe56a", "#9dff7a"]
-ACTS = ["pizza", "duck", "deal", "bug", "rocket", "disco"]
+TOPHAT = ["..KKKKK..", "..KKKKK..", "..KRRRK..", "..KKKKK..", "KKKKKKKKK"]
+PAL_TOPHAT = {"K": "#3a3a5c", "R": "#c2453f"}
+RABBIT = ["WW.WW", "WW.WW", "WW.WW", "WWWWW", "WKWKW", "WWPWW"]
+PAL_RABBIT = {"W": "#f4f4f4", "K": "#1b1b1b", "P": "#ff9ab0"}
+SPARK = [".Y.", "YYY", ".Y."]
+WIZHAT = ["....P....", "...PPP...", "...PYP...", "..PPPPP..", "PPPPPPPPP"]
+PAL_WIZHAT = {"P": "#6a4bd6", "Y": "#ffd84a"}
+FIREBALL = ["..O..", ".OYO.", "OYYYO", ".OYO.", "..O.."]
+PAL_FIRE = {"O": "#ff7a2a", "Y": "#ffd84a"}
+ACTS = ["pizza", "duck", "deal", "bug", "rocket", "disco", "magic", "wizard"]
 
 
 def bounce(f):
@@ -2650,6 +2659,80 @@ class Pet:
             yield 330
         self.hop(0)
         yield 400
+
+    def sparkles(self, x, y, n, s, spread=50, life=0.9):
+        cols = ["#ffe56a", "#ff7ad9", "#6fe3ff", "#ffffff"]
+        for k in range(n):
+            ang = k * 6.28 / n + random.random()
+            pr = Prop.grid(self, SPARK, {"Y": random.choice(cols)}, max(2, round(4 * s)))
+            self.parts_add(pr, x, y, math.cos(ang) * spread * s, math.sin(ang) * spread * s - 10, 60 * s, life)
+
+    def act_magic(self):
+        """Truque de mágica: cartola cai, coelho sai de dentro dela."""
+        X, Y, s, u = self.act_geo()
+        u = max(2, round(11 * s))
+        gy = Y(156)
+        hx = X(145)
+        rb = self.act_prop(Prop.grid(self, RABBIT, PAL_RABBIT, u))  # criado antes: fica atras da cartola
+        hat = self.act_prop(Prop.grid(self, TOPHAT, PAL_TOPHAT, u))
+        rb.place(hx + 2 * u, gy)  # fora de vista (abaixo do chao) ate sair
+        rb.show_rows(0)
+        self.say(tr("q.magic1"))
+        self.act_pose("gag-deploy")
+        y0, y1 = self.sy_ - 6 * u, gy - 5 * u
+        yield from self.tween(0.8, lambda f: hat.place(hx, y0 + (y1 - y0) * bounce(f)))
+        self.sparkles(hx + 4.5 * u, y1, 10, s)
+        yield 450
+        rb.show_rows(None)
+        yield from self.tween(0.8, lambda f: rb.place(hx + 2 * u, y1 + 2 * u - 9 * u * f))
+        self.say(tr("q.magic2"))
+        self.act_pose("gag-dance")
+        top = y1 - 7 * u
+        x2 = hx + 2 * u
+        for _ in range(2):  # pulinhos do coelho
+            yield from self.tween(0.45, lambda f: rb.place(x2 - 12 * u * f * 0.5, top + (-6 * u * math.sin(f * math.pi))))
+            x2 -= 6 * u
+        yield 400
+        self.sparkles(x2, top, 8, s, life=0.7)
+        rb.delete()
+        self.act_props.remove(rb)
+        yield 400
+        hat.delete()
+        self.act_props.remove(hat)
+        self.sparkles(hx + 4.5 * u, y1, 8, s, life=0.7)
+        yield 600
+
+    def act_wizard(self):
+        """Chapeu de mago cai na cabeca, bola de fogo atravessa a cena."""
+        X, Y, s, u = self.act_geo()
+        u = max(2, round(9 * s))
+        wz = self.act_prop(Prop.grid(self, WIZHAT, PAL_WIZHAT, u))
+        wx, wy = X(97.5) - 4.5 * u, Y(70) - 5 * u
+        y0 = self.sy_ - 6 * u
+        self.act_pose("idle")
+        yield from self.tween(0.8, lambda f: wz.place(wx, y0 + (wy - y0) * bounce(f)))
+        self.sparkles(wx + 4.5 * u, wy, 10, s)
+        self.say(tr("q.wizard1"))
+        self.act_pose("gag-deploy")
+        yield 900
+        fb = self.act_prop(Prop.grid(self, FIREBALL, PAL_FIRE, u))
+        fx0, fx1, fy = X(130), self.sx + self.scw - 3 * u, Y(110)
+        n = [0]
+
+        def fly(f):
+            fb.place(fx0 + (fx1 - fx0) * f, fy - 4 * u * math.sin(f * math.pi))
+            n[0] += 1
+            if n[0] % 3 == 0:
+                tr_ = Prop(self, [(0, 0, max(2, u // 2), max(2, u // 2), random.choice(("#ff7a2a", "#ffd84a")), 0)])
+                self.parts_add(tr_, fb.x + u, fb.y + 2 * u, -20, random.uniform(-10, 10), 0, 0.5)
+
+        yield from self.tween(1.5, fly)
+        fb.delete()
+        self.act_props.remove(fb)
+        self.sparkles(fx1, fy, 10, s, spread=60)
+        self.say(tr("q.wizard2"))
+        self.act_pose("error")
+        yield 2800
 
     def joke_unspeak(self):
         """Devolve quem estava falando ao estado normal."""
