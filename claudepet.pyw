@@ -454,6 +454,98 @@ class MiniSprite:
         self.app.c.delete(self.tag)
 
 
+# --- adereços das animações extras (pixel art: cada letra e uma cor; "." = vazio) ---
+PIZZA = ["CCCCCCC", "CYYPYYC", ".YPYYY.", "..YYPY.", "...YY..", "....Y.."]
+PAL_PIZZA = {"C": "#d9a441", "Y": "#f2c14e", "P": "#c2453f"}
+DUCK = ["...YYY...", "..YYYYY..", "..YKYYOO.", "..YYYYY..", ".YYYYYYY.", "YYYYYYYYY", "YYYYYYYY.", ".YYYYYY.."]
+PAL_DUCK = {"Y": "#ffd84a", "K": "#1b1b1b", "O": "#ff8a2a"}
+BUG = ["..GGG..", ".GGGGG.", "GGGGGGG", "L.L.L.L"]
+BUG_SQUASH = ["DDDDDDD", "D.D.D.D"]
+PAL_BUG = {"G": "#5fb84a", "L": "#2d3b1f", "D": "#3f6b2f"}
+ROCKET = ["..W..", ".WWW.", ".WBW.", ".WBW.", ".WWW.", "WWWWW", "R.W.R"]
+PAL_ROCKET = {"W": "#f2f2f2", "B": "#4aa3ff", "R": "#e0503f"}
+FLAME = [["..Y..", ".YOY.", "..O.."], [".Y.Y.", "..O..", "..O.."]]
+PAL_FLAME = {"Y": "#ffd84a", "O": "#ff7a2a"}
+HEART = [".R.R.", "RRRRR", ".RRR.", "..R.."]
+PAL_HEART = {"R": "#ff5a7a"}
+NOTE = [".NN", ".N.", ".N.", "NN.", "NN."]
+NOTE_COLORS = ["#ff7ad9", "#6fe3ff", "#ffe56a", "#9dff7a"]
+ACTS = ["pizza", "duck", "deal", "bug", "rocket", "disco"]
+
+
+def bounce(f):
+    """easeOutBounce (0..1)."""
+    if f < 1 / 2.75:
+        return 7.5625 * f * f
+    if f < 2 / 2.75:
+        f -= 1.5 / 2.75
+        return 7.5625 * f * f + 0.75
+    if f < 2.5 / 2.75:
+        f -= 2.25 / 2.75
+        return 7.5625 * f * f + 0.9375
+    f -= 2.625 / 2.75
+    return 7.5625 * f * f + 0.984375
+
+
+class Prop:
+    """Aderecos de pixel art desenhados no canvas e SEMPRE recortados nos limites da cena (nada vaza)."""
+
+    def __init__(self, app, rects):
+        self.app, self.rects, self.rows_vis, self.x, self.y = app, rects, None, None, None
+        self.ids = [app.c.create_rectangle(0, 0, 1, 1, fill=col, width=0, state="hidden", tags=("fxhigh", "prop"))
+                    for (_, _, _, _, col, _) in rects]
+        app.stack()
+
+    @classmethod
+    def grid(cls, app, rows, pal, u, flip=False):
+        rects = []
+        for j, row in enumerate(rows):
+            if flip:
+                row = row[::-1]
+            i = 0
+            while i < len(row):
+                ch = row[i]
+                if ch == ".":
+                    i += 1
+                    continue
+                k = i
+                while k < len(row) and row[k] == ch:
+                    k += 1
+                rects.append((i * u, j * u, (k - i) * u, u, pal[ch], j))
+                i = k
+        return cls(app, rects)
+
+    def show_rows(self, n):
+        self.rows_vis = n
+        self.refresh()
+
+    def place(self, x, y):
+        self.x, self.y = x, y
+        self.refresh()
+
+    def refresh(self):
+        if self.x is None:
+            return
+        a = self.app
+        c = a.c
+        left, top, right, bottom = a.sx, a.sy_, a.sx + a.scw, a.sy_ + a.sch
+        for iid, (dx, dy, w, h, col, row) in zip(self.ids, self.rects):
+            if self.rows_vis is not None and row >= self.rows_vis:
+                c.itemconfigure(iid, state="hidden")
+                continue
+            x0, y0 = max(self.x + dx, left), max(self.y + dy, top)
+            x1, y1 = min(self.x + dx + w, right), min(self.y + dy + h, bottom)
+            if x1 <= x0 or y1 <= y0:
+                c.itemconfigure(iid, state="hidden")
+            else:
+                c.coords(iid, x0, y0, x1, y1)
+                c.itemconfigure(iid, state="normal")
+
+    def delete(self):
+        for iid in self.ids:
+            self.app.c.delete(iid)
+
+
 LAPTOP_BASE = [(0, 7, 12, 1, "#b8bec8"), (0, 8, 12, 1, "#7a808a"), (4, 7, 4, 1, "#9aa0aa")]
 LAPTOP_FRAMES = [
     LAPTOP_BASE + [(0, 5, 12, 2, "#4b505a"), (0, 5, 12, 1, "#5d636d")],
@@ -746,6 +838,8 @@ class Pet:
         self.codex, self.cx_t, self.cx_busy, self.cx_read_at = None, 0, False, 0.0
         self.bsprites, self.bd_ms, self.bd_want, self.bd_lock, self.bd_job = {}, None, None, False, None
         self.joke_on, self.joke_line, self.joke_steps, self.joke_i, self.joke_job = False, None, [], 0, None
+        self.act_gen, self.act_job, self.act_props, self._hop = None, None, [], 0
+        self.parts, self.parts_job = [], None
         if self.codex_on:
             try:
                 self.codex = cx_read()
@@ -955,6 +1049,8 @@ class Pet:
 
     def toggle_mode(self):
         self.save()
+        self.joke_abort()
+        self.parts_clear()
         self.mode = "card" if self.mode == "bar" else "bar"
         self.cfg["mode"] = self.mode
         for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
@@ -2204,6 +2300,7 @@ class Pet:
         self.fx_activity_sync()
         if s == "done" and prev != "done":
             self.fx_celebrate()
+            self.confetti()
             if self.bd_want != "writing":
                 self.bd_transient("greeting")  # parceiro cumprimenta quando o Claude termina
 
@@ -2255,6 +2352,8 @@ class Pet:
             return
         if not manual and (self.state != "idle" or self.walk_job or self.quip or self.w.get("busy") or self.bd_lock):
             return
+        if random.random() < 0.4:  # as vezes, em vez de piada: uma animacao extra com aderecos
+            return self.play_act()
         duo = bool(self.claude_on and self.codex_on and self.bd_visible())
         if duo:
             a, b = random.sample(["claude", "codex"], 2)
@@ -2286,6 +2385,271 @@ class Pet:
             self.draw_status()
         ms = int(1000 * min(6.5, 2.8 + 0.06 * len(text)))
         self.joke_job = self.root.after(ms, self.joke_next)
+
+    # ---------- animacoes extras: aderecos que se movem pela cena ----------
+    def play_act(self, name=None):
+        """Toca uma animacao extra (pizza, pato, oculos, bug, foguete, disco). Bloqueia piadas/passeios enquanto roda."""
+        if self.joke_on:
+            return
+        name = name or random.choice(ACTS)
+        self.cancel_walk()
+        self.quip = ""
+        self.joke_on = True
+        self.act_props = []
+        self.act_gen = getattr(self, "act_" + name)()
+        self.act_step()
+
+    def act_step(self):
+        if self.act_gen is None:
+            return
+        try:
+            ms = next(self.act_gen)
+        except StopIteration:
+            return self.act_end()
+        self.act_job = self.root.after(max(15, int(ms)), self.act_step)
+
+    def act_cleanup(self):
+        if self.act_job:
+            try:
+                self.root.after_cancel(self.act_job)
+            except tk.TclError:
+                pass
+        for pr in self.act_props:
+            pr.delete()
+        self.act_props, self.act_gen, self.act_job = [], None, None
+        self.hop(0)
+        self.quip_gag, self.joke_line, self.joke_on = False, None, False
+
+    def act_end(self):
+        self.act_cleanup()
+        self._line2 = None
+        self.draw_bubble()
+        if self.mode == "bar":
+            self.draw_status()
+        if not self.walk_job:
+            self.show_state(self.state)
+        self.last_walk = time.time()
+
+    def act_abort(self):
+        self.act_cleanup()
+
+    def act_geo(self):
+        """Conversores do espaco do sprite (viewBox) para o canvas, escala e 'pixel' dos aderecos."""
+        spr = self.cur_sprite or self.sprite("idle")
+        s = self.cw / spr.vw
+        ox, oy = self.cx0 + self.char_left, self.cy0 + self.ctop
+        return (lambda v: ox + (v - spr.vx) * s), (lambda v: oy + (v - spr.vy) * s), s, max(2, round(11 * s))
+
+    def say(self, text):
+        self.joke_line = ("claude", text)
+        self._line2 = None
+        self.draw_bubble()
+        if self.mode == "bar":
+            self.draw_status()
+
+    def hop(self, dy):
+        d = dy - self._hop
+        if d:
+            self.c.move("char", 0, d)
+            self._hop = dy
+
+    def act_pose(self, name):
+        self.hop(0)
+        self.quip_gag = True
+        self.show(name)
+
+    def act_prop(self, pr):
+        self.act_props.append(pr)
+        return pr
+
+    def tween(self, secs, fn, step=40):
+        t0 = time.time()
+        while True:
+            f = (time.time() - t0) / secs
+            if f >= 1:
+                fn(1.0)
+                return
+            fn(f)
+            yield step
+
+    # -- particulas independentes (coracoes, confete, notas) --
+    def parts_add(self, prop, x, y, vx, vy, g, life, sway=0.0, delay=0.0):
+        self.parts.append(dict(prop=prop, x=x, y=y, vx=vx, vy=vy, g=g, life=life, sway=sway, t0=time.time() + delay,
+                               ph=random.random() * 6.28))
+        if not self.parts_job:
+            self.parts_job = self.root.after(60, self.parts_tick)
+
+    def parts_tick(self):
+        now, keep = time.time(), []
+        for q in self.parts:
+            dt = now - q["t0"]
+            if dt < 0:
+                keep.append(q)
+                continue
+            if dt > q["life"]:
+                q["prop"].delete()
+                continue
+            q["prop"].place(q["x"] + q["vx"] * dt + q["sway"] * math.sin(dt * 5 + q["ph"]),
+                            q["y"] + q["vy"] * dt + 0.5 * q["g"] * dt * dt)
+            keep.append(q)
+        self.parts = keep
+        self.parts_job = self.root.after(60, self.parts_tick) if keep else None
+
+    def parts_clear(self):
+        for q in self.parts:
+            q["prop"].delete()
+        self.parts = []
+
+    def hearts_between(self):
+        """Coracoes subindo entre os dois mascotes quando se cumprimentam."""
+        if not self.bd_visible():
+            return
+        X, Y, s, u = self.act_geo()
+        bx, bw = self.bd_geom()
+        mid = (X(97.5) + bx + bw / 2) / 2
+        for i in range(6):
+            pr = Prop.grid(self, HEART, PAL_HEART, max(2, u // 2 + 1))
+            self.parts_add(pr, mid + random.uniform(-26, 26) * s, Y(100), random.uniform(-10, 10), -self.sch * 0.25, 0, 2.6,
+                           sway=7 * s, delay=i * 0.3)
+
+    def confetti(self):
+        if not self.cfg.get("fx", True):
+            return
+        X, Y, s, u = self.act_geo()
+        cols = ["#ff5a7a", "#ffd84a", "#6fe3ff", "#9dff7a", "#ff7ad9", "#ffffff"]
+        for i in range(26):
+            w = random.choice((u // 2 + 1, u // 2 + 2))
+            pr = Prop(self, [(0, 0, w, w + 1, random.choice(cols), 0)])
+            self.parts_add(pr, self.sx + random.uniform(0.05, 0.95) * self.scw, self.sy_ - 3 * u, random.uniform(-14, 14),
+                           self.sch * random.uniform(0.35, 0.55), self.sch * 0.25, 2.6, sway=6, delay=random.uniform(0, 0.8))
+
+    # -- os atos --
+    def act_pizza(self):
+        X, Y, s, u = self.act_geo()
+        pz = self.act_prop(Prop.grid(self, PIZZA, PAL_PIZZA, u))
+        cx = X(97.5) - 3.5 * u
+        self.say(tr("q.pizza"))
+        self.act_pose("gag-dance")
+        y_top, y_mouth = self.sy_ - 8 * u, Y(104)
+        yield from self.tween(1.0, lambda f: pz.place(cx, y_top + (y_mouth - y_top) * f * f))
+        self.act_pose("idle")
+        for n in (4, 2, 0):  # tres mordidas
+            self.hop(-u)
+            yield 140
+            self.hop(0)
+            pz.show_rows(n)
+            yield 520
+        yield 500
+
+    def act_duck(self):
+        X, Y, s, u = self.act_geo()
+        u = max(2, round(7 * s))  # patinho de borracha: menor que o mascote
+        gy = Y(156) - 8 * u
+        x_start, x_stop = self.sx + self.scw, X(172)
+        dk = self.act_prop(Prop.grid(self, DUCK, PAL_DUCK, u, flip=True))
+        self.act_pose("idle")
+        yield from self.tween(2.0, lambda f: dk.place(x_start + (x_stop - x_start) * f, gy - (u // 2 if int(f * 16) % 2 else 0)))
+        self.say(tr("q.duck1"))
+        self.act_pose("gag-prompt")
+        yield 3000
+        self.say(tr("q.duck2"))
+        self.act_pose("gag-dance")
+        yield 2600
+        dk.delete()
+        self.act_props.remove(dk)
+        dk = self.act_prop(Prop.grid(self, DUCK, PAL_DUCK, u))
+        self.joke_line = None
+        self.act_pose("idle")
+        yield from self.tween(1.6, lambda f: dk.place(x_stop + (x_start - x_stop) * f, gy - (u // 2 if int(f * 12) % 2 else 0)))
+
+    def act_deal(self):
+        X, Y, s, u = self.act_geo()
+        gl = self.act_prop(Prop(self, [(0, 0, 22 * s, 18 * s, "#0b0b0b", 0), (54 * s, 0, 22 * s, 18 * s, "#0b0b0b", 0),
+                                       (22 * s, 4 * s, 32 * s, 5 * s, "#0b0b0b", 0), (4 * s, 3 * s, 6 * s, 4 * s, "#ffffff", 0),
+                                       (58 * s, 3 * s, 6 * s, 4 * s, "#ffffff", 0)]))
+        gx, gy = X(60), Y(78)
+        y0 = self.sy_ - 20 * s
+        self.act_pose("idle")
+        yield from self.tween(0.9, lambda f: gl.place(gx, y0 + (gy - y0) * bounce(f)))
+        self.say(tr("q.deal"))
+        yield 2800
+        yield from self.tween(0.5, lambda f: gl.place(gx, gy - (gy - y0) * f * f))
+
+    def act_bug(self):
+        X, Y, s, u = self.act_geo()
+        u = max(2, round(6 * s))  # o bug e pequeno
+        gy = Y(156) - 4 * u
+        x_start, x_stop = self.sx + self.scw, X(150)
+        bug = self.act_prop(Prop.grid(self, BUG, PAL_BUG, u))
+        self.act_pose("idle")
+        yield from self.tween(3.0, lambda f: bug.place(x_start + (x_stop - x_start) * f, gy - (u // 2 if int(f * 22) % 2 else 0)))
+        self.say(tr("q.bug1"))
+        self.act_pose("error")
+        for _ in range(2):
+            self.hop(-u)
+            yield 160
+            self.hop(0)
+            yield 160
+        self.hop(-3 * u)
+        yield 200
+        self.hop(0)
+        bx, by = bug.x, bug.y
+        bug.delete()
+        self.act_props.remove(bug)
+        sq = self.act_prop(Prop.grid(self, BUG_SQUASH, PAL_BUG, u))
+        sq.place(bx, gy + 2 * u)
+        for k in range(5):  # estrelinhas do impacto
+            st = Prop(self, [(0, 0, max(2, u // 2), max(2, u // 2), "#ffe56a", 0)])
+            ang = k * 1.26
+            self.parts_add(st, bx + 3 * u, gy + 2 * u, math.cos(ang) * 40 * s, -abs(math.sin(ang)) * 60 * s - 10, 120 * s, 0.7)
+        self.say(tr("q.bug2"))
+        self.act_pose("gag-dance")
+        yield 2600
+
+    def act_rocket(self):
+        X, Y, s, u = self.act_geo()
+        x = X(170)
+        gy = Y(156) - 7 * u
+        rk = self.act_prop(Prop.grid(self, ROCKET, PAL_ROCKET, u))
+        fl = [self.act_prop(Prop.grid(self, f, PAL_FLAME, u)) for f in FLAME]
+        for f_ in fl:
+            f_.show_rows(0)
+        self.say(tr("q.rocket"))
+        self.act_pose("gag-deploy")
+        t0 = time.time()
+        while time.time() - t0 < 1.0:  # contagem: o foguete treme
+            j = random.choice((-1, 0, 1)) * (u // 2 or 1)
+            rk.place(x + j, gy)
+            k = int((time.time() - t0) * 10) % 2
+            for i_, f_ in enumerate(fl):
+                f_.show_rows(3 if i_ == k else 0)
+                f_.place(x + j, gy + 7 * u)
+            yield 60
+        top = self.sy_ - 16 * u
+
+        def fly(f):
+            y = gy + (top - gy) * f * f
+            rk.place(x, y)
+            k = int(f * 30) % 2
+            for i_, f_ in enumerate(fl):
+                f_.show_rows(3 if i_ == k else 0)
+                f_.place(x, y + 7 * u)
+
+        yield from self.tween(1.8, fly)
+        yield 300
+
+    def act_disco(self):
+        X, Y, s, u = self.act_geo()
+        self.say(tr("q.disco"))
+        self.act_pose("gag-dance")
+        for i in range(14):
+            self.hop(-u if i % 2 else 0)
+            pr = Prop.grid(self, NOTE, {"N": random.choice(NOTE_COLORS)}, max(2, u // 2 + 1))
+            self.parts_add(pr, X(97.5) + random.uniform(-40, 40) * s, Y(70), random.uniform(-10, 10), -self.sch * 0.3, 0, 1.6,
+                           sway=6 * s)
+            yield 330
+        self.hop(0)
+        yield 400
 
     def joke_unspeak(self):
         """Devolve quem estava falando ao estado normal."""
@@ -2320,6 +2684,8 @@ class Pet:
     def joke_abort(self):
         if not self.joke_on:
             return
+        if self.act_gen is not None:
+            return self.act_abort()
         if self.joke_job:
             try:
                 self.root.after_cancel(self.joke_job)
@@ -2754,6 +3120,7 @@ class Pet:
     def relayout(self):
         """Recalcula altura (linha do Codex entra/sai) e redesenha."""
         self.joke_abort()
+        self.parts_clear()
         for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
             self.remove_helper(hid)
         self.helper_slots, self.helper_zone, self.helper_sig = {}, 0, None
@@ -2919,6 +3286,7 @@ class Pet:
             self.quip = ""
             return
         self.quip = random.choice(i18n.meet_quips())
+        self.hearts_between()
         self.show("greeting")
         self.draw_bubble()
         self.bd_transient("greeting")

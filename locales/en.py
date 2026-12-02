@@ -66,6 +66,14 @@ S = {
     "cx.session": "Session (%s)", "cx.week": "Week (%s)", "cx.week_reset": "Resets",
     # --- login hints ---
     "q.codex_done": "Codex finished!",
+    "q.pizza": "Code review fuel.",
+    "q.duck1": "Explaining my bug to the duck...",
+    "q.duck2": "...thanks, duck. Fixed!",
+    "q.deal": "Deal with it.",
+    "q.bug1": "A bug!!",
+    "q.bug2": "Found it! ...it was a feature.",
+    "q.rocket": "Shipping to production!",
+    "q.disco": "Build is green. Party time!",
     "hint.none": "Sign in via the CLI: run `claude` or `codex`",
     "hint.claude": "Claude not signed in: run `claude` in the CLI",
     # --- claudebar.py (usage bar without mascot) ---
