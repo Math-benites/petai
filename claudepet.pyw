@@ -3155,6 +3155,27 @@ class Pet:
         threading.Thread(target=self.work_usage, args=(force,), daemon=True).start()
 
     def work_usage(self, force):
+        try:
+            self._work_usage(force)
+        except Exception as ex:  # noqa: BLE001  qualquer falha inesperada nao pode travar as proximas consultas
+            self.status = str(ex)[:60]
+            self.last_api = time.time() - USAGE_POLL + 60
+        finally:
+            self.usage_busy = False
+        try:
+            self.root.after(0, self.after_usage)
+        except (tk.TclError, RuntimeError):
+            pass
+
+    def window_expired(self):
+        """True se a janela de 5 h guardada ja passou do horario de reset (dado velho: precisa consultar de novo)."""
+        try:
+            ra = ((self.data or {}).get("five_hour") or {}).get("resets_at")
+            return bool(ra and cb.parse_ts(ra) < datetime.now(timezone.utc))
+        except (ValueError, TypeError):
+            return False
+
+    def _work_usage(self, force):
         self.claude_on_new = claude_logged_in()
         self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         if self.codex_on_new:
@@ -3168,7 +3189,7 @@ class Pet:
         except Exception as ex:  # noqa: BLE001
             self.err = str(ex)
         now = time.time()
-        if self.claude_on_new and now >= self.api_backoff and now - self.last_api >= (30 if force else USAGE_POLL):
+        if self.claude_on_new and now >= self.api_backoff and now - self.last_api >= (30 if (force or self.window_expired()) else USAGE_POLL):
             self.last_api = now
             try:
                 data, status, plan = cb.fetch_api()
@@ -3186,11 +3207,6 @@ class Pet:
                     self.api_backoff = now + 600  # respeita o limite de requisicoes: espera 10 min
                 else:
                     self.last_api = now - USAGE_POLL + 60  # token expirado/rede: tenta de novo em 1 min (nao e 429)
-        self.usage_busy = False
-        try:
-            self.root.after(0, self.after_usage)
-        except (tk.TclError, RuntimeError):
-            pass
 
     def after_usage(self):
         self.save()

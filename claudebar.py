@@ -202,6 +202,8 @@ def window_of(data, key):
         return None
     try:
         reset = round_min(parse_ts(w["resets_at"])) if w.get("resets_at") else None
+        if reset and reset < datetime.now(timezone.utc):  # janela ja renovou: o valor guardado e velho -> 0%, sem sessao ativa
+            return 0.0, None
         return float(w["utilization"]), reset
     except (ValueError, TypeError):
         return None
