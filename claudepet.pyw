@@ -806,6 +806,41 @@ class Watcher:
 
 
 # ---------- app ----------
+def ticker(ms):
+    """Laco periodico a prova de erro: o proximo disparo e SEMPRE agendado (try/finally). Antes, uma unica excecao
+    num tick matava o laco para sempre e o consumo parava de atualizar ate reiniciar o app."""
+    def deco(fn):
+        def run(self):
+            try:
+                fn(self)
+            except tk.TclError:
+                pass
+            except Exception:  # noqa: BLE001
+                log_error(fn.__name__)
+            finally:
+                try:
+                    self.root.after(ms, lambda: run(self))
+                except (tk.TclError, RuntimeError):
+                    pass
+        run.__name__ = fn.__name__
+        return run
+    return deco
+
+
+def log_error(where):
+    """Anota excecoes inesperadas em %APPDATA%\ClaudeBar\error.log (pythonw nao mostra console)."""
+    try:
+        import traceback
+        CFG_DIR.mkdir(parents=True, exist_ok=True)
+        f = CFG_DIR / "error.log"
+        if f.exists() and f.stat().st_size > 200000:
+            f.write_text("", encoding="utf-8")
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write("[%s] %s\n%s\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), where, traceback.format_exc()))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Pet:
     def __init__(self):
         self.cfg = dict(x=None, y=None, topmost=True, compact=False, expanded=False, limit=0, week_limit=1900000, gags=True,
@@ -902,6 +937,7 @@ class Pet:
         self.last_api = 0.0
         self.api_backoff = 0.0
         self.usage_busy = False
+        self.busy_since = 0.0
         self.err = ""
         self.load_cached_usage()
 
@@ -1212,9 +1248,9 @@ class Pet:
         self.cfg["auto_update"] = self.upd_var.get()
         self.save()
 
+    @ticker(6 * 3600 * 1000)  # de novo a cada 6 h
     def update_loop(self):
         self.check_updates_async(manual=False)
-        self.root.after(6 * 3600 * 1000, self.update_loop)  # de novo a cada 6 h
 
     def check_updates_async(self, manual=False):
         if self.update_busy or (not manual and not self.cfg.get("auto_update", True)):
@@ -2026,6 +2062,8 @@ class Pet:
                 self.fx_update()
         except tk.TclError:
             pass
+        except Exception:  # noqa: BLE001
+            log_error("fx_tick")
         self.root.after(90, self.fx_tick)
 
     def boot_start(self):
@@ -2155,9 +2193,9 @@ class Pet:
 
         threading.Thread(target=work, daemon=True).start()
 
+    @ticker(20 * 60 * 1000)
     def weather_loop(self):
         self.fetch_weather_async()
-        self.root.after(20 * 60 * 1000, self.weather_loop)
 
     def toggle_fx(self):
         self.cfg["fx"] = self.fx_var.get()
@@ -3150,14 +3188,17 @@ class Pet:
 
     def refresh_usage(self, force=False):
         if self.usage_busy:
-            return
-        self.usage_busy = True
+            if time.time() - self.busy_since < 120:
+                return
+            log_error("usage_busy preso >120s: liberando")  # consulta travada (rede/disco): destrava
+        self.usage_busy, self.busy_since = True, time.time()
         threading.Thread(target=self.work_usage, args=(force,), daemon=True).start()
 
     def work_usage(self, force):
         try:
             self._work_usage(force)
         except Exception as ex:  # noqa: BLE001  qualquer falha inesperada nao pode travar as proximas consultas
+            log_error("work_usage")
             self.status = str(ex)[:60]
             self.last_api = time.time() - USAGE_POLL + 60
         finally:
@@ -3535,6 +3576,8 @@ class Pet:
                     self.bd_update()
         except (tk.TclError, AttributeError, TypeError):
             pass
+        except Exception:  # noqa: BLE001
+            log_error("tick_cx")
         self.root.after(450, self.tick_cx)
 
     def poll(self):
@@ -3571,6 +3614,7 @@ class Pet:
             self.draw_bubble()
 
     # ---------- timers ----------
+    @ticker(1000)
     def tick_1s(self):
         if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action") and not self.joke_on
                 and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"]):
@@ -3578,8 +3622,8 @@ class Pet:
             if abs(to - self.x) < 45:
                 to = MIN_X if self.x > (MIN_X + MAX_X) / 2 else MAX_X
             self.walk_to(to)
-        self.root.after(1000, self.tick_1s)
 
+    @ticker(12000)
     def tick_gag(self):
         if (self.cfg["gags"] and self.state == "idle" and not self.walk_job and not self.quip and not self.joke_on
                 and not self.w.get("action") and not self.cfg["compact"]):
@@ -3596,14 +3640,23 @@ class Pet:
                     self.draw_bubble()
 
                 self.root.after(4000, clear)
-        self.root.after(12000, self.tick_gag)
 
+    @ticker(30000)
     def tick_minute(self):
-        if self.hour_override is None:
-            self.refresh_scene()
-        self.refresh_usage()
-        self.update_tray_tip()
-        self.root.after(30000, self.tick_minute)
+        # cada passo isolado: a consulta do consumo roda mesmo que a cena/bandeja falhe
+        try:
+            self.refresh_usage()
+        except Exception:  # noqa: BLE001
+            log_error("refresh_usage")
+        try:
+            if self.hour_override is None:
+                self.refresh_scene()
+        except Exception:  # noqa: BLE001
+            log_error("refresh_scene")
+        try:
+            self.update_tray_tip()
+        except Exception:  # noqa: BLE001
+            log_error("update_tray_tip")
 
 
 def single_instance(wait=0):
