@@ -1,4 +1,4 @@
-"""ClaudePet: mascote do Claude + painel de uso, sempre no topo. Somente biblioteca padrao.
+"""PETAI: mascote do Claude + painel de uso, sempre no topo. Somente biblioteca padrao.
 
 Arte e animacoes: pet-assets/*.svg (projeto claude-desktop-pet, Harriszed; ver pet-assets/NOTICE.md:
 a arte NAO esta sob a licenca MIT e o personagem pertence a Anthropic. Uso pessoal local apenas).
@@ -158,15 +158,27 @@ IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
 SHOW_FLAG = CFG_DIR / "show.flag"
 UPDATED_FLAG = CFG_DIR / "updated.flag"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_NAME = "ClaudePet"
+RUN_NAME = "PETAI"
+RUN_OLD = "ClaudePet"  # nome antigo da entrada de inicializacao (migrada)
 
 
 def autostart_enabled():
+    """True se inicia com o Windows. Migra a entrada antiga 'ClaudePet' para 'PETAI' (mesmo comando, so o nome muda)."""
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, RUN_NAME)
-        return True
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            try:
+                winreg.QueryValueEx(k, RUN_NAME)
+                return True
+            except OSError:
+                pass
+            try:
+                val, typ = winreg.QueryValueEx(k, RUN_OLD)
+            except OSError:
+                return False
+            winreg.SetValueEx(k, RUN_NAME, 0, typ, val)
+            winreg.DeleteValue(k, RUN_OLD)
+            return True
     except OSError:
         return False
 
@@ -176,6 +188,10 @@ def set_autostart(on):
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            try:
+                winreg.DeleteValue(k, RUN_OLD)
+            except OSError:
+                pass
             if on:
                 exe = Path(sys.executable)
                 if exe.name.lower() == "python.exe":
@@ -270,7 +286,7 @@ def wx_kind(code):
 
 def _get_json(url):
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "ClaudePet/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "PETAI/1.5"})
     with urllib.request.urlopen(req, timeout=8) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -1179,7 +1195,7 @@ class Pet:
         self.tray = None
         self.flag_ticks = 0
         try:
-            t = tray.Tray("ClaudePet", self.tray_items)
+            t = tray.Tray("PETAI", self.tray_items)
             t.start()
             if t.ok:
                 self.tray = t
@@ -1266,7 +1282,7 @@ class Pet:
     def update_tray_tip(self):
         if not self.tray:
             return
-        parts = ["ClaudePet"]
+        parts = ["PETAI"]
         for name, pct, _, real in self.usage_segments():
             parts.append("%s %.0f%%%s" % (name, pct, "" if real else "~"))
         self.tray.set_tooltip(" · ".join(parts))

@@ -477,7 +477,7 @@ class App:
             total_h = H_COMPACT
         c.configure(highlightbackground=RED if worst >= 0.9 else LINE)
         self.resize(total_h)
-        self.root.title("ClaudeBar - " + ("API" if sess["real"] else "local (%s)" % (self.status or tr("u.waiting"))))
+        self.root.title("PETAI - " + ("API" if sess["real"] else "local (%s)" % (self.status or tr("u.waiting"))))
 
     def resize(self, new_h):
         if new_h == self.height:

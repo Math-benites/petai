@@ -1,5 +1,5 @@
 @echo off
-rem Opens the PETAI (ClaudePet) setup wizard.
+rem Opens the PETAI setup wizard.
 rem If Python 3 with tkinter is missing, offers to install it (winget, current user only, no administrator).
 setlocal
 set "PYW="

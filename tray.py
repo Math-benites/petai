@@ -163,9 +163,9 @@ class Tray:
         cls = WNDCLASSW()
         cls.lpfnWndProc = self._proc
         cls.hInstance = hinst
-        cls.lpszClassName = "ClaudePetTrayWindow"
+        cls.lpszClassName = "PETAITrayWindow"
         user32.RegisterClassW(ctypes.byref(cls))
-        self.hwnd = user32.CreateWindowExW(0, cls.lpszClassName, "ClaudePetTray", 0, 0, 0, 0, 0, None, None, hinst, None)
+        self.hwnd = user32.CreateWindowExW(0, cls.lpszClassName, "PETAITray", 0, 0, 0, 0, 0, None, None, hinst, None)
         self._hicon = make_icon()
         self._add()
         self._ready.set()

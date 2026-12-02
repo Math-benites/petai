@@ -1,4 +1,4 @@
-"""Atualizacao automatica do ClaudePet a partir do repositorio no GitHub. So biblioteca padrao.
+"""Atualizacao automatica do PETAI a partir do repositorio no GitHub. So biblioteca padrao.
 
 Fluxo: le VERSION remoto (pequeno) -> se for maior, baixa o zip da branch -> valida (manifesto SHA-256, extensoes
 permitidas, caminhos seguros, sintaxe Python) -> faz backup dos arquivos atuais -> troca os arquivos de forma
@@ -76,7 +76,7 @@ def _read_capped(url, cap, hosts, ua, accept=None):
 API = "https://api.github.com/repos/%s" % REPO
 
 
-def fetch_remote_version(raw=RAW, hosts=ALLOWED_HOSTS, ua="ClaudePet"):
+def fetch_remote_version(raw=RAW, hosts=ALLOWED_HOSTS, ua="PETAI"):
     """VERSION remoto. raw.githubusercontent.com fica ate 5 min em cache depois de um push; a API do GitHub responde
     na hora (60 consultas/h sem login), entao ela vem primeiro (so no repositorio oficial) e o raw e o plano B."""
     if raw == RAW:
@@ -219,7 +219,7 @@ def check_and_update(app_dir, current, raw=RAW, zip_url=ZIP, hosts=ALLOWED_HOSTS
     """Devolve (estado, versao): 'dev', 'uptodate', 'available' (so checou) ou 'updated'. Levanta UpdateError/OSError."""
     app_dir = Path(app_dir)
     dev = (app_dir / ".git").exists()
-    ua = ua or "ClaudePet/%s" % current
+    ua = ua or "PETAI/%s" % current
     remote = fetch_remote_version(raw, hosts, ua)
     if parse_version(remote) <= parse_version(current):
         return "uptodate", current

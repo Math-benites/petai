@@ -1,4 +1,4 @@
-"""Instalador (wizard) do ClaudePet para Windows. So biblioteca padrao, sem direitos de administrador.
+"""Instalador (wizard) do PETAI para Windows. So biblioteca padrao, sem direitos de administrador.
 
 Duplo clique:        instala (assistente passo a passo)
 setup.pyw --uninstall   desinstala (tambem aparece em "Aplicativos instalados")
@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import i18n  # noqa: E402
 from i18n import t as tr  # noqa: E402
 
-APP = "ClaudePet"
+APP = "ClaudePet"   # id interno (pasta de instalacao, chaves do registro): nao muda para nao quebrar instalacoes existentes
+NAME = "PETAI"      # nome que aparece para o usuario (atalhos, janelas, textos)
 try:
     VERSION = (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip() or "1.0.0"
 except OSError:
@@ -86,7 +87,7 @@ def folder(name):
 
 
 def start_menu_dir():
-    return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / APP
+    return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / NAME
 
 
 def make_ico(path):
@@ -116,7 +117,7 @@ def make_shortcut(lnk, target, args, workdir, icon, desc):
 
 
 def stop_running():
-    """Fecha instancias em execucao do ClaudePet (necessario para atualizar/remover arquivos em uso)."""
+    """Fecha instancias em execucao do PETAI (necessario para atualizar/remover arquivos em uso)."""
     ps("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
        "Where-Object { $_.CommandLine -like '*claudepet.pyw*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
 
@@ -125,21 +126,26 @@ def stop_running():
 def reg_set_run(on, dest):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-        if on:
-            winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, '"%s" "%s"' % (pythonw(), dest / "claudepet.pyw"))
-        else:
+        for nm in ((APP,) if on else (APP, NAME)):  # APP e o nome antigo da entrada; NAME (PETAI) e o atual
             try:
-                winreg.DeleteValue(k, APP)
+                winreg.DeleteValue(k, nm)
             except OSError:
                 pass
+        if on:
+            winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, '"%s" "%s"' % (pythonw(), dest / "claudepet.pyw"))
 
 
 def reg_autostart():
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
-            winreg.QueryValueEx(k, APP)
-        return True
+            for nm in (NAME, APP):
+                try:
+                    winreg.QueryValueEx(k, nm)
+                    return True
+                except OSError:
+                    pass
+        return False
     except OSError:
         return False
 
@@ -147,7 +153,7 @@ def reg_autostart():
 def reg_write_uninstall(dest, size_kb):
     import winreg
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as k:
-        for name, val in (("DisplayName", APP), ("DisplayVersion", VERSION), ("Publisher", PUBLISHER),
+        for name, val in (("DisplayName", NAME), ("DisplayVersion", VERSION), ("Publisher", PUBLISHER),
                           ("InstallLocation", str(dest)), ("DisplayIcon", str(dest / "claudepet.ico")),
                           ("UninstallString", '"%s" "%s" --uninstall' % (pythonw(), dest / "setup.pyw")),
                           ("QuietUninstallString", '"%s" "%s" --uninstall --silent' % (pythonw(), dest / "setup.pyw"))):
@@ -184,7 +190,7 @@ def check_source():
 def do_install(opts, log=print, step=lambda *_: None):
     check_source()
     dest = Path(opts["dir"]).expanduser()
-    log(tr("s.log_closing", APP))
+    log(tr("s.log_closing", NAME))
     stop_running()
     step(10)
     log(tr("s.log_copy", dest))
@@ -213,14 +219,19 @@ def do_install(opts, log=print, step=lambda *_: None):
     if opts["startmenu"]:
         log(tr("s.log_sm"))
         sm = start_menu_dir()
-        make_shortcut(sm / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
-        make_shortcut(sm / (tr("s.uninstall") + " %s.lnk" % APP), pw, '"%s" --uninstall' % (dest / "setup.pyw"), dest, ico, tr("s.desc_un", APP))
+        shutil.rmtree(sm.parent / APP, ignore_errors=True)  # pasta antiga 'ClaudePet' do Menu Iniciar
+        make_shortcut(sm / (NAME + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
+        make_shortcut(sm / (tr("s.uninstall") + " %s.lnk" % NAME), pw, '"%s" --uninstall' % (dest / "setup.pyw"), dest, ico, tr("s.desc_un", NAME))
     step(70)
     if opts["desktop"]:
         log(tr("s.log_desk"))
         desk = folder("Desktop")
         if str(desk):
-            make_shortcut(desk / (APP + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
+            try:
+                (desk / (APP + ".lnk")).unlink()  # atalho antigo
+            except OSError:
+                pass
+            make_shortcut(desk / (NAME + ".lnk"), pw, '"%s"' % script, dest, ico, tr("s.desc"))
     step(80)
     reg_set_run(bool(opts["autostart"]), dest)
     log(tr("s.log_auto", tr("s.on") if opts["autostart"] else tr("s.off")))
@@ -233,15 +244,17 @@ def do_install(opts, log=print, step=lambda *_: None):
 
 def do_uninstall(purge=False, log=print):
     dest = installed_dir() or HERE
-    log(tr("s.log_un_closing", APP))
+    log(tr("s.log_un_closing", NAME))
     stop_running()
     reg_set_run(False, dest)
     reg_remove_uninstall()
     shutil.rmtree(start_menu_dir(), ignore_errors=True)
+    shutil.rmtree(start_menu_dir().parent / APP, ignore_errors=True)  # pasta antiga do Menu Iniciar
     try:
         desk = folder("Desktop")
-        if str(desk) and (desk / (APP + ".lnk")).exists():
-            (desk / (APP + ".lnk")).unlink()
+        for nm in (NAME, APP):  # atalho atual e o antigo (ClaudePet)
+            if str(desk) and (desk / (nm + ".lnk")).exists():
+                (desk / (nm + ".lnk")).unlink()
     except OSError:
         pass
     if purge:
@@ -262,7 +275,7 @@ class Wizard:
         self.uninstall = uninstall
         self.root = tk.Tk()
         r = self.root
-        r.title("%s - %s" % (APP, tr("s.title_uninstall") if uninstall else tr("s.title_install")))
+        r.title("%s - %s" % (NAME, tr("s.title_uninstall") if uninstall else tr("s.title_install")))
         r.geometry("600x400")
         r.resizable(False, False)
         r.configure(bg="white")
@@ -286,7 +299,7 @@ class Wizard:
             for x, ch in enumerate(row):
                 if ch != ".":
                     side.create_rectangle(26 + x * 8, 60 + y * 8, 34 + x * 8, 68 + y * 8, width=0, fill=ORANGE if ch == "O" else "#2a1f1b")
-        side.create_text(85, 215, text=APP, fill="white", font=("Segoe UI", 16, "bold"))
+        side.create_text(85, 215, text=NAME, fill="white", font=("Segoe UI", 16, "bold"))
         side.create_text(85, 242, text=tr("s.sidebar"), fill="#b9b2a8", font=("Segoe UI", 9), justify="center")
         side.create_text(85, 330, text="v%s" % VERSION, fill="#8d867c", font=("Segoe UI", 8))
         self.body = tk.Frame(r, bg="white")
@@ -317,7 +330,7 @@ class Wizard:
         if self.uninstall:
             return self.show_uninstall()
         if self.page == 0:
-            self.label(tr("s.welcome", APP), 13, True, (6, 10))
+            self.label(tr("s.welcome", NAME), 13, True, (6, 10))
             self.label(tr("s.welcome1"), pad=(0, 8))
             self.label(tr("s.welcome2"), pad=(0, 8))
             self.label(tr("s.welcome3", sys.version.split()[0]), color="#555")
@@ -344,26 +357,26 @@ class Wizard:
                      tr("s.sum_weather", a=yn(self.v_weather), b=tr("s.bar") if self.v_mode.get() == "bar" else tr("s.card"))]
             for ln in lines:
                 self.label(ln, pad=(0, 3))
-            self.label(tr("s.close_note", APP), color="#555", pad=(10, 0))
+            self.label(tr("s.close_note", NAME), color="#555", pad=(10, 0))
             self.btn_next.configure(text=tr("s.install"))
         elif self.page == 3:
             self.label(tr("s.done"), 13, True, (6, 8))
-            self.label(tr("s.done_body", app=APP, dir=self.done_dir), pad=(0, 8))
+            self.label(tr("s.done_body", app=NAME, dir=self.done_dir), pad=(0, 8))
             self.label(tr("s.done_tip"), color="#555")
-            ttk.Checkbutton(self.body, text=tr("s.launch_now", APP), variable=self.v_launch).pack(anchor="w", pady=10)
+            ttk.Checkbutton(self.body, text=tr("s.launch_now", NAME), variable=self.v_launch).pack(anchor="w", pady=10)
             self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
 
     def show_uninstall(self):
         self.btn_back.state(["disabled"])
         if self.page == 0:
-            self.label(tr("s.un_title", APP), 13, True, (6, 10))
+            self.label(tr("s.un_title", NAME), 13, True, (6, 10))
             self.label(tr("s.un_body"), pad=(0, 8))
             ttk.Checkbutton(self.body, text=tr("s.un_purge"), variable=self.v_purge).pack(anchor="w", pady=6)
             self.btn_next.configure(text=tr("s.uninstall"))
         else:
             self.label(tr("s.un_done"), 13, True, (6, 10))
-            self.label(tr("s.un_done_body", APP))
+            self.label(tr("s.un_done_body", NAME))
             self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
 
@@ -384,7 +397,7 @@ class Wizard:
                 try:
                     do_uninstall(self.v_purge.get())
                 except Exception as ex:  # noqa: BLE001
-                    messagebox.showerror(APP, tr("s.err_uninstall", ex))
+                    messagebox.showerror(NAME, tr("s.err_uninstall", ex))
                     return
                 self.page = 1
                 return self.show()
@@ -423,7 +436,7 @@ class Wizard:
         try:
             self.done_dir = do_install(opts, lg, step)
         except Exception as ex:  # noqa: BLE001
-            messagebox.showerror(APP, tr("s.err_install", ex))
+            messagebox.showerror(NAME, tr("s.err_install", ex))
             self.btn_cancel.state(["!disabled"])
             self.btn_next.state(["!disabled"])
             self.page = 2
@@ -435,7 +448,7 @@ class Wizard:
 
 def main():
     i18n.set_lang(i18n.detect())
-    ap = argparse.ArgumentParser(description="%s installer" % APP)
+    ap = argparse.ArgumentParser(description="%s installer" % NAME)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--silent", action="store_true")
     ap.add_argument("--dir", default=str(default_dir()))
