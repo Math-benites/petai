@@ -50,6 +50,8 @@ WANDER_MS = 15000
 
 BAR_H = 60
 BLOCK_W = 230
+MINI_W = 78      # largura de cada bloco de uso no modo barra mini (escala < 0.8)
+BAR_U_MIN = 0.5  # menor escala vertical da barra (1.0 = tamanho original)
 USAGE_POLL = 300  # s entre consultas a API de uso (ela devolve 429 se for consultada com mais frequencia)
 ORANGE = "#d97757"
 FG, FG2, FG3 = "#e8e2da", "#b9b2a8", "#8d867c"
@@ -907,7 +909,7 @@ class Pet:
         self.booting, self.boot_t0 = False, 0.0
         self.hidden = False
         self.bar_f = 1.0
-        self.bar_u = max(1.0, min(2.5, float(self.cfg.get("bar_u") or 1.0)))  # escala vertical da barra
+        self.bar_u = max(BAR_U_MIN, min(2.5, float(self.cfg.get("bar_u") or 1.0)))  # escala vertical da barra
         self.x = CENTER_X
         self.claude_on = claude_logged_in()
         self.codex_on = bool(self.cfg.get("codex", True)) and codex_logged_in()
@@ -1067,6 +1069,7 @@ class Pet:
             self.bar_f = f
             self.sx, self.sy_, self.scw, self.sch = 6, 4, area + hz, round((BAR_H - 8) * f)
             self.cx0, self.cy0, self.carea_w, char_h = 6, 4, area, round((BAR_H - 8) * f)
+            self.win_w = max(self.win_w, self.sx + self.scw + self.bar_min_w())  # nunca menor que o minimo (config antiga/invalida)
             self.base_h = self.bar_hh()
             self.K = self.SYs = self.sch / VIEW_H  # escala uniforme: o quadrado alarga sem deformar o sol
             self.lane_w = self.scw / self.K
@@ -1388,7 +1391,7 @@ class Pet:
         """Redimensiona so a largura (a borda esquerda fica parada). O valor salvo exclui a cena/ajudantes."""
         base_cur = int(self.cfg.get("bar_w") or min(self.sw - 24, 900))
         off = self.win_w - base_cur
-        min_w = self.sx + self.scw + 140 + 2 * BLOCK_W + 46
+        min_w = self.sx + self.scw + self.bar_min_w()
         w = int(max(min_w, min(w, self.vw - 20)))
         if w == self.win_w:
             return
@@ -1404,7 +1407,7 @@ class Pet:
         panel = self.panel_height() if self.cfg["expanded"] else 0
         base_rows = BAR_H + (CX_H_BAR if self.codex_on else 0)
         umax = max(1.0, min(2.5, (self.vh - 80 - panel) / base_rows))
-        u = round(max(1.0, min(umax, (h - panel) / base_rows)), 2)
+        u = round(max(BAR_U_MIN, min(umax, (h - panel) / base_rows)), 2)
         if u == self.bar_u:
             if w:
                 self.set_bar_width(w)
@@ -1413,7 +1416,7 @@ class Pet:
         self.cfg["bar_u"] = u
         f = self.bar_scale()
         area, zone = int(132 * f), self.helper_zone + self.cx_zone()
-        min_w = 6 + area + zone + 140 + 2 * BLOCK_W + 46
+        min_w = 6 + area + zone + self.bar_min_w()
         keep_w = int(max(min_w, min(w or self.win_w, self.vw - 20)))
         self.cfg["bar_w"] = keep_w - zone - int(132 * (f - 1))
         self.relayout()
@@ -2998,6 +3001,35 @@ class Pet:
             text = text[:-1]
         return text + "…"
 
+    def draw_mini_row(self, tag, y0, hh, name, name_col, dot, lab, blocks, hi, fill_fn, track, minimize=False):
+        """Linha compacta da barra mini: [bolinha nome . estado] ... [5h  17%] [7d  51%] (barras finas)."""
+        c = self.c
+        W = self.win_w
+        ty = y0 + hh * 0.40
+        by = y0 + hh * 0.72
+        xr = W - 30
+        if minimize:
+            bx = W - 22
+            my = y0 + hh / 2 - 8
+            c.create_rectangle(bx, my, bx + 14, my + 16, outline="#5a544c", width=1, tags=tag)
+            c.create_line(bx + 3, my + 8, bx + 11, my + 8, fill=FG2, tags=tag)
+        for title, pct, txt in reversed(blocks):
+            xl = xr - MINI_W
+            col = fill_fn(pct)
+            c.create_text(xl, ty, text=title, anchor="w", fill=FG2, font=self.f_small, tags=tag)
+            c.create_text(xr, ty, text=txt, anchor="e", fill=col if pct >= 0.7 else "#d9d3ca", font=self.f_b, tags=tag)
+            c.create_rectangle(xl, by, xr, by + 4, fill=track, width=0, tags=tag)
+            if pct:
+                c.create_rectangle(xl, by, xl + (xr - xl) * min(pct, 1), by + 4, fill=col, width=0, tags=tag)
+            xr = xl - 12
+        x = self.sx + self.scw + 12
+        limit = xr - 4
+        c.create_oval(x, ty - 4, x + 9, ty + 5, outline=dot[0], fill=dot[1], tags=tag)
+        tid = c.create_text(x + 15, ty, text=self.fit(name, self.f_b, max(30, limit - x - 15)), anchor="w", fill=name_col, font=self.f_b, tags=tag)
+        x = c.bbox(tid)[2] + 6
+        if lab and limit - x > 40:
+            c.create_text(x, ty, text=self.fit("· " + lab, self.f_status, limit - x), anchor="w", fill=FG, font=self.f_status, tags=tag)
+
     def draw_bar_info(self, label=None):
         """Barra horizontal: [cena+mascote] [projeto/estado/acao] [tarefas] [5h] [7d]."""
         c = self.c
@@ -3007,6 +3039,17 @@ class Pet:
         W = self.win_w
         w = self.w
         rows, head, weeks = self.panel_rows()
+        if self.mini:
+            mb = []
+            if rows and self.claude_on:
+                mb.append(("5h", rows[0][2], "%.0f%%" % (rows[0][2] * 100)))
+            if weeks and self.claude_on:
+                mb.append(("7d", weeks[0][2], "%.0f%%" % (weeks[0][2] * 100)))
+            lab = label if label is not None else (tr("limit.status") if self.limit_claude else state_label(self.state))
+            live = self.state not in ("idle", "asleep")
+            self.draw_mini_row("status", 0, self.bar_hh(), w.get("project", "Claude"), self.proj_color(w.get("project", "Claude")),
+                               (ORANGE, ORANGE if live else ""), lab, mb, "#ef6a5a", lambda pc: self.seg_color(pc * 100), TRACK, minimize=True)
+            return
         blocks = []
         if rows and self.claude_on:
             r = rows[0]
@@ -3117,7 +3160,7 @@ class Pet:
         if self.mode == "bar":
             self.draw_bar_info(label)
             dy = (self.bar_hh() - BAR_H) / 2.0
-            if dy:
+            if dy and not self.mini:
                 self.c.move("status", 0, dy)
             return self.draw_codex()
         c = self.c
@@ -3439,6 +3482,15 @@ class Pet:
         """Espaco extra na cena (so na barra) para o parceiro do Codex ao lado do mascote."""
         return round(72 * self.bar_scale()) if (self.codex_on and self.mode == "bar") else 0
 
+    @property
+    def mini(self):
+        """Barra pequena (escala < 0.8): uma linha por IA, so nome + 5h/7d (texto e barras compactos)."""
+        return self.mode == "bar" and self.bar_u < 0.8
+
+    def bar_min_w(self):
+        """Largura minima da janela da barra (sem a cena)."""
+        return (96 + 2 * (MINI_W + 12) + 40) if self.mini else (140 + 2 * BLOCK_W + 46)
+
     def bar_scale(self):
         """Fator de ampliacao da cena na barra: 1 sem Codex; com Codex, altura total das duas linhas."""
         if self.mode != "bar":
@@ -3648,6 +3700,11 @@ class Pet:
             lab = state_label("asleep") or tr("cx.idle")  # mesmo texto do Claude quando dorme
         else:
             lab = tr("cx.idle")
+        if self.mode == "bar" and self.mini:
+            mb = [(b["short"], b["pct"], b["pct_txt"]) for b in blocks]
+            self.draw_mini_row("cx", y0, h, "Codex", CX_HI, (CX_BLUE, CX_BLUE if working else ""), lab, mb, CX_HI,
+                               lambda pc: CX_BLUE, CX_TRACK)
+            return
         if self.mode == "bar":
             xr = W - 30
             for b in reversed(blocks):
