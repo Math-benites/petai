@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 com rescap">
+  <Identity Name="PETAI.WindowsWidget" Publisher="CN=PETAI" Version="1.0.0.0" />
+  <Properties>
+    <DisplayName>PETAI Widget</DisplayName>
+    <PublisherDisplayName>PETAI</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Resources><Resource Language="en-US" /><Resource Language="pt-BR" /></Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26300.0" />
+  </Dependencies>
+  <Applications>
+    <Application Id="Widget" Executable="PetaiWidget.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="PETAI Widget" Description="Claude Code and Codex activity and usage"
+                          BackgroundColor="transparent" Square150x150Logo="Assets\Square150.png"
+                          Square44x44Logo="Assets\Square44.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="PetaiWidget.exe" Arguments="--widget-server" DisplayName="PETAI Widget">
+              <com:Class Id="d5f2d60c-f4c5-43fe-a62a-67497de2daca" DisplayName="PETAI Widget" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="PETAI" Id="PetaiWidget" PublicFolder="Assets">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons><Icon Path="Assets\Square44.png" /></ProviderIcons>
+                <Activation><CreateInstance ClassId="d5f2d60c-f4c5-43fe-a62a-67497de2daca" /></Activation>
+                <Definitions>
+                  <Definition Id="PetaiStatus" DisplayName="PETAI" Description="Claude Code and Codex activity and usage">
+                    <Capabilities><Capability><Size Name="small" /></Capability></Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Assets\Square44.png" /></Icons>
+                      <Screenshots><Screenshot Path="Assets\Preview.png" DisplayAltText="Claude Code and Codex status card" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

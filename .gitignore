@@ -6,3 +6,5 @@ __pycache__/
 .claude/
 .env
 .backup/
+/windows-widget/bin/
+/windows-widget/obj/

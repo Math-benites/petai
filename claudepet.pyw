@@ -33,6 +33,7 @@ ASSETS = HERE / "pet-assets"
 PROJ = cb.PROJ
 CFG_DIR = cb.CFG_DIR
 CFG = CFG_DIR / "claudepet.json"
+WIDGET_SNAPSHOT = CFG_DIR / "windows-widget.json"
 
 # ---------- layout (espelha o card do projeto original) ----------
 CARD_W = 340
@@ -119,8 +120,9 @@ def cx_read():
     if not codex_logged_in():
         return None
     files = cx_recent_files(CODEX_SESS) if CODEX_SESS.exists() else []
-    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None}
-    for _, f in files:
+    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None,
+           "widget_state": None}
+    for index, (_, f) in enumerate(files):
         try:
             with open(f, "rb") as fh:
                 fh.seek(0, 2)
@@ -129,6 +131,20 @@ def cx_read():
                 lines = fh.read().decode("utf-8", "ignore").splitlines()
         except OSError:
             continue
+        if index == 0:
+            states = {"task_started": "working", "task_complete": "done", "turn_aborted": "idle"}
+            for ln in reversed(lines):
+                if not any(name in ln for name in states):
+                    continue
+                try:
+                    event = json.loads(ln)
+                except ValueError:
+                    continue
+                if event.get("type") == "event_msg":
+                    state = states.get((event.get("payload") or {}).get("type"))
+                    if state:
+                        res["widget_state"] = state
+                        break
         for ln in reversed(lines):
             if '"rate_limits"' not in ln:
                 continue
@@ -917,6 +933,7 @@ class Pet:
         self.claude_on = claude_logged_in()
         self.codex_on = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_t, self.cx_busy, self.cx_read_at = None, 0, False, 0.0
+        self.widget_claude_done_at = 0.0
         self.bsprites, self.bd_ms, self.bd_want, self.bd_lock, self.bd_job = {}, None, None, False, None
         self.joke_on, self.joke_line, self.joke_steps, self.joke_i, self.joke_job = False, None, [], 0, None
         self.act_gen, self.act_job, self.act_props, self._hop = None, None, [], 0
@@ -3850,8 +3867,57 @@ class Pet:
             self.draw_bubble()
 
     # ---------- timers ----------
+    def publish_windows_widget(self):
+        # The optional Windows provider reads this allowlisted local snapshot.
+        if not (CFG_DIR / "windows-widget.enabled").is_file():
+            return
+
+        now = time.time()
+        claude_state = self.w.get("state")
+        if claude_state == "waiting-for-you":
+            claude_state = "waiting"
+        elif claude_state not in ("done", "error"):
+            claude_state = "working" if self.w.get("busy") else "idle"
+        if not self.claude_on or claude_state in ("waiting", "working", "error"):
+            self.widget_claude_done_at = 0
+        elif claude_state == "done":
+            self.widget_claude_done_at = now
+        elif now - self.widget_claude_done_at < 300:
+            claude_state = "done"
+
+        codex = self.codex or {}
+        if now - (codex.get("mtime") or 0) < 300 and codex.get("widget_state"):
+            codex_state = codex["widget_state"]
+        else:
+            codex_state = "active" if self.cx_working() else "idle"
+        snapshot = {
+            "updated": int(now),
+            "claude": {
+                "state": claude_state if self.claude_on else "offline",
+                "usage": "  ".join(
+                    f"{label} {'' if live else '~'}{pct:.0f}%"
+                    for label, pct, _, live in self.usage_segments()
+                ),
+            },
+            "codex": {
+                "state": codex_state if self.codex_on else "offline",
+                "usage": "  ".join(
+                    f"{block['short']} {block['pct_txt']}"
+                    for block in self.codex_view()[0] if block["pct_txt"] != "--"
+                ) if self.codex_on else "",
+            },
+        }
+        temp = WIDGET_SNAPSHOT.with_suffix(".tmp")
+        try:
+            temp.write_text(json.dumps(snapshot), encoding="utf-8")
+            temp.replace(WIDGET_SNAPSHOT)
+        except OSError:
+            # The Windows app can briefly hold the previous snapshot open.
+            pass
+
     @ticker(1000)
     def tick_1s(self):
+        self.publish_windows_widget()
         if (self.state == "idle" and not self.walk_job and not self.quip and not self.w.get("action") and not self.joke_on
                 and time.time() - self.last_walk >= WANDER_MS / 1000 and not self.cfg["compact"] and not self.limit_claude):
             to = round(MIN_X + random.random() * (MAX_X - MIN_X))
