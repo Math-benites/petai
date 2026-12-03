@@ -50,7 +50,8 @@ WANDER_MS = 15000
 
 BAR_H = 60
 BLOCK_W = 230
-MINI_W = 78      # largura de cada bloco de uso no modo barra mini (escala < 0.8)
+CARD_W_MIN, CARD_W_MAX = 230, 760  # limites de largura do cartao
+MINI_W = 86      # largura de cada bloco de uso no modo barra mini (escala < 0.8)
 BAR_U_MIN = 0.5  # menor escala vertical da barra (1.0 = tamanho original)
 USAGE_POLL = 300  # s entre consultas a API de uso (ela devolve 429 se for consultada com mais frequencia)
 ORANGE = "#d97757"
@@ -909,6 +910,8 @@ class Pet:
         self.booting, self.boot_t0 = False, 0.0
         self.hidden = False
         self.bar_f = 1.0
+        self.card_w = max(CARD_W_MIN, min(CARD_W_MAX, int(self.cfg.get("card_w") or CARD_W)))  # largura do cartao (redimensionavel)
+        self.card_status_y, self.card_base_h = STATUS_Y, BASE_H
         self.bar_u = max(BAR_U_MIN, min(2.5, float(self.cfg.get("bar_u") or 1.0)))  # escala vertical da barra
         self.x = CENTER_X
         self.claude_on = claude_logged_in()
@@ -939,6 +942,7 @@ class Pet:
         self.f_mono = tkfont.Font(family="Consolas", size=-11, weight="bold")
         self.f_mono_s = tkfont.Font(family="Consolas", size=-10)
         self.f_small = tkfont.Font(family="Segoe UI", size=-11)
+        self.f_tiny = tkfont.Font(family="Segoe UI", size=-9)
         self.f_row = tkfont.Font(family="Segoe UI", size=-13)
         self.f_head = tkfont.Font(family="Segoe UI", size=-13, weight="bold")
 
@@ -1074,12 +1078,16 @@ class Pet:
             self.K = self.SYs = self.sch / VIEW_H  # escala uniforme: o quadrado alarga sem deformar o sol
             self.lane_w = self.scw / self.K
         else:
-            self.win_w = CARD_W
-            self.sx, self.sy_, self.scw, self.sch = SCENE_X, SCENE_Y, SCENE_W, SCENE_H
-            self.cx0, self.cy0, self.carea_w, char_h = SCENE_X, SCENE_Y, SCENE_W, SCENE_H
-            self.base_h = BASE_H
-            self.K = SCENE_W / LANE_W
-            self.SYs = SCENE_H / VIEW_H
+            self.win_w = self.card_w
+            sw_ = self.card_w - 2 * SCENE_X  # largura da cena segue a do cartao; a altura mantem a proporcao
+            sh_ = round(sw_ * SCENE_H / SCENE_W)
+            self.sx, self.sy_, self.scw, self.sch = SCENE_X, SCENE_Y, sw_, sh_
+            self.cx0, self.cy0, self.carea_w, char_h = SCENE_X, SCENE_Y, sw_, sh_
+            self.card_status_y = SCENE_Y + sh_ + 8
+            self.card_base_h = self.card_status_y + 28
+            self.base_h = self.card_base_h
+            self.K = sw_ / LANE_W
+            self.SYs = sh_ / VIEW_H
             self.lane_w = LANE_W
         self.base_h += self.cx_height()
         self.cw =CHAR_W * char_h / SCENE_H
@@ -1102,10 +1110,10 @@ class Pet:
             if not (self.vx - 40 <= x < self.vx + self.vw - 40 and self.vy <= y < self.vy + self.vh - 20):
                 x, y = (self.sw - self.win_w) // 2, 0
         else:
-            x = self.cfg["x"] if self.cfg["x"] is not None else self.sw - CARD_W - 16
-            y = self.cfg["y"] if self.cfg["y"] is not None else self.sh - BASE_H - 60
+            x = self.cfg["x"] if self.cfg["x"] is not None else self.sw - self.card_w - 16
+            y = self.cfg["y"] if self.cfg["y"] is not None else self.sh - self.card_base_h - 60
             if not (self.vx <= x < self.vx + self.vw - 40 and self.vy <= y < self.vy + self.vh - 40):
-                x, y = self.sw - CARD_W - 16, self.sh - BASE_H - 60
+                x, y = self.sw - self.card_w - 16, self.sh - self.card_base_h - 60
         return x, y
 
     def refresh_scene(self):
@@ -1379,8 +1387,6 @@ class Pet:
     # ---------- interacao ----------
     def grip_zone(self, x, y):
         """Alcas de redimensionar na barra: 'w' borda direita, 'h' borda inferior, 'wh' canto."""
-        if self.mode != "bar":
-            return ""
         return ("w" if x >= self.win_w - GRIP else "") + ("h" if y >= self.height - GRIP else "")
 
     def on_motion(self, e):
@@ -1421,7 +1427,20 @@ class Pet:
         self.cfg["bar_w"] = keep_w - zone - int(132 * (f - 1))
         self.relayout()
 
+    def set_card_width(self, w):
+        """Redimensiona o cartao (cena e mascotes acompanham, mantendo a proporcao)."""
+        if not w:
+            return
+        w = int(max(CARD_W_MIN, min(w, CARD_W_MAX, self.vw - 20)))
+        if w == self.card_w:
+            return
+        self.card_w = w
+        self.cfg["card_w"] = w
+        self.relayout()
+
     def reset_bar_width(self):
+        self.cfg["card_w"] = 0
+        self.card_w = CARD_W
         self.cfg["bar_w"] = 0
         self.cfg["bar_u"] = self.bar_u = 1.0
         self.relayout()
@@ -1430,6 +1449,10 @@ class Pet:
     def apply_resize(self, r, e):
         w = r[2] + e.x_root - r[0] if "w" in r[4] else None
         h = r[3] + e.y_root - r[1] if "h" in r[4] else None
+        if self.mode != "bar":  # cartao: a escala segue a largura (pela borda direita) ou a altura (borda de baixo/canto)
+            if w is None and h is not None:
+                w = r[2] * max(60, h) / float(r[3])
+            return self.set_card_width(w)
         if h is None:
             self.set_bar_width(w)
         else:
@@ -1448,7 +1471,7 @@ class Pet:
     def on_move(self, e):
         r = getattr(self, "rsz", None)
         if r:
-            if time.time() - self.rsz_t > (0.03 if r[4] == "w" else 0.15):  # altura redesenha o cenario: mais espacado
+            if time.time() - self.rsz_t > (0.03 if (r[4] == "w" and self.mode == "bar") else 0.15):  # altura redesenha o cenario: mais espacado
                 self.rsz_t = time.time()
                 self.apply_resize(r, e)
             return
@@ -1469,7 +1492,7 @@ class Pet:
             self.save()
             return
         # botao de minimizar (canto superior direito)
-        if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= CARD_W - 24 and e.y <= 24):
+        if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= self.card_w - 24 and e.y <= 24):
             return self.hide_to_tray()
         # clique simples
         if self.in_char(e.x, e.y):
@@ -1477,7 +1500,7 @@ class Pet:
         elif self.mode == "bar":
             if e.y <= self.bar_hh() and e.x > self.win_w - 2 * (BLOCK_W + 14) - 10:
                 self.toggle_expand()
-        elif STATUS_Y - 4 <= e.y <= STATUS_Y + 24 and e.x > CARD_W * 0.45:
+        elif self.card_status_y - 4 <= e.y <= self.card_status_y + 24 and e.x > self.card_w * 0.45:
             self.toggle_expand()
 
     def in_char(self, x, y):
@@ -1571,10 +1594,10 @@ class Pet:
         c.delete("card")
         compact = self.cfg["compact"]
         panel_h = self.panel_height() if self.cfg["expanded"] else 0
-        self.status_y = 8 if compact else STATUS_Y
-        total = (8 + 28 if compact else BASE_H) + self.cx_height() + panel_h
+        self.status_y = 8 if compact else self.card_status_y
+        total = (8 + 28 if compact else self.card_base_h) + self.cx_height() + panel_h
         self.resize(total)
-        W, H = CARD_W, total
+        W, H = self.card_w, total
         # gradiente vertical
         bands = 20
         for i in range(bands):
@@ -1626,8 +1649,8 @@ class Pet:
             return self.draw_status()
         if self.cfg["compact"]:
             return
-        c.create_rectangle(CARD_W - 22, 6, CARD_W - 8, 20, outline="#5a544c", width=1, tags="top")
-        c.create_line(CARD_W - 19, 13, CARD_W - 11, 13, fill=FG2, tags="top")
+        c.create_rectangle(self.card_w - 22, 6, self.card_w - 8, 20, outline="#5a544c", width=1, tags="top")
+        c.create_line(self.card_w - 19, 13, self.card_w - 11, 13, fill=FG2, tags="top")
         w = self.w
         y = PAD + 9
         sessions = w.get("sessions") or []
@@ -1649,7 +1672,7 @@ class Pet:
             filled = round(t["done"] / t["total"] * cells)
             label = "%d/%d" % (t["done"], t["total"])
             lw = self.f_mono_s.measure(label)
-            x = CARD_W - PAD - 6 - lw - 22
+            x = self.card_w - PAD - 6 - lw - 22
             c.create_text(x, y, text=label, anchor="w", fill=FG2, font=self.f_mono_s, tags="top")
             x -= 8
             for k in range(cells - 1, -1, -1):
@@ -3013,10 +3036,12 @@ class Pet:
             my = y0 + hh / 2 - 8
             c.create_rectangle(bx, my, bx + 14, my + 16, outline="#5a544c", width=1, tags=tag)
             c.create_line(bx + 3, my + 8, bx + 11, my + 8, fill=FG2, tags=tag)
-        for title, pct, txt in reversed(blocks):
+        for title, pct, txt, dur in reversed(blocks):
             xl = xr - MINI_W
             col = fill_fn(pct)
-            c.create_text(xl, ty, text=title, anchor="w", fill=FG2, font=self.f_small, tags=tag)
+            tid = c.create_text(xl, ty, text=title, anchor="w", fill=FG2, font=self.f_small, tags=tag)
+            if dur:  # tempo ate o reset, bem pequeno ao lado do titulo
+                c.create_text(c.bbox(tid)[2] + 3, ty + 1, text=dur, anchor="w", fill=FG3, font=self.f_tiny, tags=tag)
             c.create_text(xr, ty, text=txt, anchor="e", fill=col if pct >= 0.7 else "#d9d3ca", font=self.f_b, tags=tag)
             c.create_rectangle(xl, by, xr, by + 4, fill=track, width=0, tags=tag)
             if pct:
@@ -3041,10 +3066,11 @@ class Pet:
         rows, head, weeks = self.panel_rows()
         if self.mini:
             mb = []
+            durs = {n: d for n, _, d, _ in self.usage_segments()}
             if rows and self.claude_on:
-                mb.append(("5h", rows[0][2], "%.0f%%" % (rows[0][2] * 100)))
+                mb.append(("5h", rows[0][2], "%.0f%%" % (rows[0][2] * 100), self.short_dur(durs.get("5h", "")).replace("-", "")))
             if weeks and self.claude_on:
-                mb.append(("7d", weeks[0][2], "%.0f%%" % (weeks[0][2] * 100)))
+                mb.append(("7d", weeks[0][2], "%.0f%%" % (weeks[0][2] * 100), self.short_dur(durs.get("7d", "")).replace("-", "")))
             lab = label if label is not None else (tr("limit.status") if self.limit_claude else state_label(self.state))
             live = self.state not in ("idle", "asleep")
             self.draw_mini_row("status", 0, self.bar_hh(), w.get("project", "Claude"), self.proj_color(w.get("project", "Claude")),
@@ -3172,7 +3198,7 @@ class Pet:
         x_label = PAD + 19 + self.f_b.measure("Claude") + 7
         # uso (da direita para a esquerda)
         segs = self.usage_segments()
-        x = CARD_W - PAD - 2
+        x = self.card_w - PAD - 2
         for name, pct, rst, real in reversed(segs):
             txt_r = self.short_dur(rst)
             parts = [(name, self.f_use, FG3), (" %.0f%%%s" % (pct, "" if real else "~"), self.f_useb, "#d9d3ca"), ((" " + txt_r) if txt_r else "", self.f_use, FG3)]
@@ -3235,17 +3261,18 @@ class Pet:
         c = self.c
         rows, head, weeks = self.panel_rows()
         y = self.status_y + 30 + self.cx_height()
+        pw = CARD_W if self.mode == "bar" else self.card_w  # na barra o painel tem sempre a largura original
         ox = (self.win_w - CARD_W) if self.mode == "bar" else 0  # na barra o painel fica sob o uso, a direita
-        c.create_line(PAD + ox, y - 4, CARD_W - PAD + ox, y - 4, fill="#3a3530", tags="card")
+        c.create_line(PAD + ox, y - 4, pw - PAD + ox, y - 4, fill="#3a3530", tags="card")
 
         def row(y, label, sub, pct, right):
             c.create_text(PAD + ox, y + 4, text=label, anchor="nw", fill=FG, font=self.f_row, tags="card")
             c.create_text(PAD + ox, y + 24, text=sub, anchor="nw", fill=FG3, font=self.f_small, tags="card")
-            bx0, bx1 = 152 + ox, CARD_W - 90 + ox
+            bx0, bx1 = (ox + 152, pw - 90 + ox) if pw >= 330 else (ox + 112, pw - 82 + ox)
             c.create_rectangle(bx0, y + 15, bx1, y + 22, fill=BLUE_TRACK, width=0, tags="card")
             if pct:
                 c.create_rectangle(bx0, y + 15, bx0 + (bx1 - bx0) * min(pct, 1), y + 22, fill=self.seg_color(pct * 100), width=0, tags="card")
-            c.create_text(CARD_W - PAD + ox, y + 12, text=right, anchor="ne", fill=FG2, font=self.f_row, tags="card")
+            c.create_text(pw - PAD + ox, y + 12, text=right, anchor="ne", fill=FG2, font=self.f_row, tags="card")
 
         for r in rows:
             row(y, *r)
@@ -3648,7 +3675,7 @@ class Pet:
     def cx_y0(self):
         if self.mode == "bar":
             return self.bar_hh()
-        return 36 if self.cfg["compact"] else BASE_H
+        return 36 if self.cfg["compact"] else self.card_base_h
 
     def cx_working(self):
         m = (self.codex or {}).get("mtime")
@@ -3701,7 +3728,7 @@ class Pet:
         else:
             lab = tr("cx.idle")
         if self.mode == "bar" and self.mini:
-            mb = [(b["short"], b["pct"], b["pct_txt"]) for b in blocks]
+            mb = [(b["short"], b["pct"], b["pct_txt"], b["dur"]) for b in blocks]
             self.draw_mini_row("cx", y0, h, "Codex", CX_HI, (CX_BLUE, CX_BLUE if working else ""), lab, mb, CX_HI,
                                lambda pc: CX_BLUE, CX_TRACK)
             return
@@ -3729,7 +3756,7 @@ class Pet:
             c.create_oval(PAD + 2, yc - 4, PAD + 11, yc + 5, outline=CX_BLUE, fill=CX_BLUE if working else "", tags="cx")
             tid = c.create_text(PAD + 19, yc, text="Codex", anchor="w", fill=CX_HI, font=self.f_b, tags="cx")
             x_label = c.bbox(tid)[2] + 7
-            x = CARD_W - PAD - 2
+            x = self.card_w - PAD - 2
             for b in reversed(blocks):
                 parts = [(b["short"], self.f_use, FG3), (" " + b["pct_txt"], self.f_useb, "#d9d3ca"),
                          ((" " + b["dur"]) if b["dur"] else "", self.f_use, FG3)]

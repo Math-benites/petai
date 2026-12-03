@@ -54,7 +54,7 @@ Requires Windows 10/11 and Python 3 with tkinter. Without Python, `Instalar.cmd`
 
 Without installing: **`Abrir.cmd`** (or `pythonw claudepet.pyw`; `pythonw claudebar.py` opens just the bar, without the mascot).
 
-- Drag to move; drag the **right edge** to change the width or the **bottom edge** to change the height (it scales the scene and the mascots); click the usage to open the panel.
+- Drag to move; drag the **right edge** to change the width or the **bottom edge** to change the height (it scales the scene and the mascots, in bar and card mode; the bar goes down to a tiny **mini bar** with just the mascot, the 5h/7d numbers and the time to reset); click the usage to open the panel.
 - Right-click: menu (bar/card, calibrate, joke, show Codex, language, updates, always on top).
 - `–` minimizes to the tray; only one instance runs at a time.
 - Settings live in `%APPDATA%\ClaudeBar\`.
