@@ -73,6 +73,90 @@ def tier_index(n):
     return TIERS.index(tier_of(n))
 
 
+# ---------------------------------------------------------------- pilha em pixel art
+# Sprites lidos de cima para baixo. O = contorno, H = brilho, F = face, M = meio-tom, R = borda escura.
+COIN_TOP = [".OOOOO.", "OFHHFFO", "OHFFFMO"]          # face de cima de uma moeda deitada
+COIN_EDGE = ["OFFFFMO", "OMMMMRO"]                     # borda (alterna: as moedas da torre ficam "listradas")
+COIN_FOOT = [".OOOOO."]
+COIN_STAND = [".OOO.", "OHHFO", "OHFMO", "OFFMO", "OFMRO", ".OOO."]  # moeda em pe, de frente
+FLAT_ROWS = COIN_TOP + [COIN_EDGE[0]] + COIN_FOOT       # moeda solta (tambem a que cai do ceu)
+
+
+def _mix(a, b, t):
+    a, b = a.lstrip("#"), b.lstrip("#")
+    ca = [int(a[i:i + 2], 16) for i in (0, 2, 4)]
+    cb = [int(b[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#%02x%02x%02x" % tuple(int(round(x + (y - x) * t)) for x, y in zip(ca, cb))
+
+
+def coin_palette(n):
+    """Cores da pilha pela faixa (bronze, prata, ouro, esmeralda, diamante)."""
+    _, _, rim, face, shine = tier_of(n)
+    return {"O": _mix(rim, "#000000", 0.55), "R": rim, "M": _mix(rim, face, 0.5), "F": face, "H": shine}
+
+
+def _stack_rows(h):
+    return COIN_TOP + [COIN_EDGE[k % 2] for k in range(h)] + COIN_FOOT
+
+
+def pile_layout(n, seed=7):
+    """Torres de moedas meio tortas + algumas soltas e uma em pe. Retorna (pixels, largura, altura).
+    pixels: lista de (x, y_de_cima, largura_run, letra) em unidades de pixel; y=0 e o topo, a base fica em 'altura'."""
+    import random as _r
+    rnd = _r.Random(seed)
+    n = max(1, min(int(n), 45))
+    loose = min(3, n // 5)
+    stand = 1 if n >= 6 else 0
+    stacked = max(1, n - loose - stand)
+    S = max(1, min(6, (stacked + 4) // 5))
+    hs = [stacked // S + (1 if i < stacked % S else 0) for i in range(S)]
+    for _ in range(S * 2):  # desiguala as torres sem mudar o total
+        i, j = rnd.randrange(S), rnd.randrange(S)
+        if i != j and hs[i] > 1:
+            d = rnd.randint(1, max(1, hs[i] // 3))
+            hs[i] -= d
+            hs[j] += d
+    hs.sort(reverse=True)
+    back = hs[: (S + 1) // 2]  # as mais altas ficam atras
+    front = hs[(S + 1) // 2:]
+    items = []  # (x, base_y_acima_do_chao, rows)
+    for k, h in enumerate(back):
+        items.append((k * 7 + rnd.choice((0, 0, 1)), 2, _stack_rows(h)))
+    for k, h in enumerate(front):
+        items.append((4 + k * 7 + rnd.choice((-1, 0, 0)), 0, _stack_rows(h)))
+    right = max(x + 7 for x, _, _ in items)
+    if stand:
+        items.append((right - 1, 0, COIN_STAND))
+        right += 4
+    for k in range(loose):  # soltas no chao, na frente
+        x = rnd.choice((-5 + k, right - 2 + k * 3, 2 + k * 6))
+        items.append((x, -1 if k % 2 else 0, FLAT_ROWS))
+    grid = {}
+    top = 0
+    for x0, lift, rows in items:  # de tras para frente: a frente cobre
+        H = len(rows)
+        for j, row in enumerate(rows):
+            y = -(lift + H - j)  # negativo = acima do chao
+            top = min(top, y)
+            for i, ch in enumerate(row):
+                if ch != ".":
+                    grid[(x0 + i, y)] = ch
+    minx = min(x for x, _ in grid)
+    out = []
+    for y in sorted({y for _, y in grid}):
+        xs = sorted(x for (x, yy) in grid if yy == y)
+        i = 0
+        while i < len(xs):
+            k = i
+            ch = grid[(xs[i], y)]
+            while k + 1 < len(xs) and xs[k + 1] == xs[k] + 1 and grid[(xs[k + 1], y)] == ch:
+                k += 1
+            out.append((xs[i] - minx, y - top, xs[k] - xs[i] + 1, ch))
+            i = k + 1
+    width = max(x for x, _ in grid) - minx + 1
+    return out, width, -top + 1
+
+
 # ---------------------------------------------------------------- itens
 # grade em pixel art: cada letra e uma cor da paleta, "." = vazio.
 # slot: head / eyes / mouth / neck / ear.  span = largura em unidades do sprite (o corpo tem ~129);
@@ -108,7 +192,11 @@ ITEM = {i["id"]: i for i in ITEMS}
 SLOTS = ("head", "eyes", "mouth", "neck", "ear")
 
 
-def item_rects(item, cx, y_px, unit_px_per_sprite, flip=False):
+# O Codex e preto: itens escuros ganham outra cor para aparecer nele.
+CODEX_MAP = {"#0b0b0e": "#ffffff", "#2a1a10": "#f0e0a0", "#1b1b2b": "#f2f2fa", "#1b1b22": "#f2f2fa", "#7a1219": "#ff9acb"}
+
+
+def item_rects(item, cx, y_px, unit_px_per_sprite, flip=False, tool=None):
     """Retangulos (x, y, w, h, cor) do item. cx = centro (px); y_px = ancora (px); unit = px por unidade do sprite."""
     rows = item["rows"]
     cols = max(len(r) for r in rows)
@@ -129,7 +217,10 @@ def item_rects(item, cx, y_px, unit_px_per_sprite, flip=False):
             k = i
             while k < len(row) and row[k] == ch:
                 k += 1
-            out.append((left + i * u, top + j * u, (k - i) * u, u, item["pal"][ch]))
+            col = item["pal"][ch]
+            if tool == "codex":
+                col = CODEX_MAP.get(col, col)
+            out.append((left + i * u, top + j * u, (k - i) * u, u, col))
             i = k
     return out
 
@@ -337,7 +428,7 @@ class Shop:
             if self.card == n:  # mouse em cima: o item pula
                 bob = -abs(math.sin(t * 7.0)) * 5
             ay = (y + 38 if it["slot"] == "head" else y + 14) + int(round(bob))
-            for (rx, ry, rw, rh, col) in item_rects(it, x + cw / 2.0, ay, 0.29):
+            for (rx, ry, rw, rh, col) in item_rects(it, x + cw / 2.0, ay, 0.29, tool=self.tool):
                 self._r(rx, ry, rx + rw, ry + rh, col, stipple="" if (owned or can) else "gray50")
             if worn:  # brilho que passa pelo item vestido
                 ph = (t * 0.8 + n * 0.21) % 1.6

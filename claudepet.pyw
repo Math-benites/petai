@@ -3508,48 +3508,36 @@ class Pet:
             for tool, n in got.items():
                 self.coin_drop(tool, n)
 
-    def pile_geom(self, tool):
-        """(x_esquerda, y_chao, largura_da_moeda, altura_da_moeda) da pilha de cada IA."""
+    def pile_geom(self):
+        """(y_do_chao, tamanho_do_pixel) da pilha de moedas."""
         X, Y, s, u = self.act_geo()
-        cw_ = max(4, round(self.cw * 0.075))
-        ch_ = max(2, round(cw_ * 0.44))
-        gy = Y(156)
+        return Y(156), max(1, round(self.sch / 52.0))
+
+    def pile_x(self, tool, width_px):
         if tool == "claude":
-            return self.sx + 8, gy, cw_, ch_
-        return self.sx + self.scw - 11 * cw_ - 4, gy, cw_, ch_
+            return self.sx + 6
+        return self.sx + self.scw - width_px - 6
 
     def draw_pile(self):
-        """Pilha de moedas no chao (uma por IA). A cor muda por faixa: bronze, prata, ouro, esmeralda, diamante."""
+        """Pilha de moedas em pixel art no chao (uma por IA). A cor muda por faixa: bronze, prata, ouro, esmeralda, diamante."""
         c = self.c
         c.delete("pile")
         if self.mode == "card" and self.cfg["compact"]:
             return
+        gy, u = self.pile_geom()
         for tool, on in (("claude", self.claude_on and not self.limit_claude),
                          ("codex", self.codex_on and self.bd_visible() and not self.limit_codex)):
             n_all = coins.wallet(self.cfg, tool)["coins"]
             if not on or n_all <= 0:
                 continue
-            _, _, rim, face, shine = coins.tier_of(n_all)
-            x0, gy, cw_, ch_ = self.pile_geom(tool)
-            n = min(n_all, 45)
-            base = 1
-            while base * (base + 1) // 2 < n:
-                base += 1
-            placed, r = 0, 0
-            top = gy
-            while placed < n:
-                w = max(1, base - r)
-                cnt = min(w, n - placed)
-                for i in range(cnt):
-                    x = x0 + (r * 0.5 + i) * (cw_ - 1)
-                    y = gy - (r + 1) * ch_
-                    top = min(top, y)
-                    c.create_rectangle(x, y, x + cw_, y + ch_, fill=rim, width=0, tags="pile")
-                    c.create_rectangle(x + 1, y, x + cw_ - 1, y + ch_ - 1, fill=face, width=0, tags="pile")
-                    c.create_rectangle(x + 2, y, x + 2 + max(1, cw_ // 3), y + 1, fill=shine, width=0, tags="pile")
-                placed += cnt
-                r += 1
-            c.create_text(x0 + base * (cw_ - 1) / 2.0, top - 1, text="x%d" % n_all, anchor="s", fill=face,
+            pal = coins.coin_palette(n_all)
+            px, w, h = coins.pile_layout(n_all, 7 if tool == "claude" else 13)
+            x0 = self.pile_x(tool, w * u)
+            y0 = gy - (h - 1) * u  # a penultima linha encosta no chao; a ultima fica "na frente"
+            for (x, y, run, ch) in px:
+                c.create_rectangle(x0 + x * u, y0 + y * u, x0 + (x + run) * u, y0 + (y + 1) * u,
+                                   fill=pal[ch], width=0, tags="pile")
+            c.create_text(x0 + w * u / 2.0, y0 - 2, text="x%d" % n_all, anchor="s", fill=pal["F"],
                           font=self.f_tiny, tags="pile")
         self.stack()
 
@@ -3562,12 +3550,13 @@ class Pet:
             return
         visible = (tool == "claude" and not self.limit_claude) or (tool == "codex" and self.bd_visible() and not self.limit_codex)
         if visible:
-            x0, gy, cw_, ch_ = self.pile_geom(tool)
-            _, _, rim, face, shine = coins.tier_of(coins.wallet(self.cfg, tool)["coins"])
-            u = max(2, cw_ // 3)
+            gy, u = self.pile_geom()
+            pal = coins.coin_palette(coins.wallet(self.cfg, tool)["coins"])
+            _, w, _ = coins.pile_layout(coins.wallet(self.cfg, tool)["coins"], 7 if tool == "claude" else 13)
+            x = self.pile_x(tool, w * u) + w * u / 2.0
             for k in range(min(n, 3)):
-                pr = Prop.grid(self, [".RRR.", "RFFFR", "RFFFR", ".RRR."], {"R": rim, "F": face}, u)
-                self.parts_add(pr, x0 + 2 * cw_, self.sy_ - 4 * u, 0, self.sch * 0.55, self.sch * 0.9, 0.55, delay=k * 0.3)
+                pr = Prop.grid(self, coins.FLAT_ROWS, {kk: v for kk, v in pal.items()}, u)
+                self.parts_add(pr, x - 3 * u, self.sy_ - 6 * u, 0, self.sch * 0.55, self.sch * 0.9, 0.55, delay=k * 0.3)
         self.root.after(700 + 300 * min(n, 3), self.draw_pile)
         if tool == "claude":
             self.quip = "+%d token-coin!" % n
@@ -3667,7 +3656,7 @@ class Pet:
         X = lambda v: bx + (spr.vw - (v - spr.vx)) * sc
         Y = lambda v: top + (v - spr.vy) * sc
         for it in items:
-            self._worn_draw(coins.item_rects(it, X(97.5), Y(it["y"]), sc, flip=True), ("buddy", "bdworn"))
+            self._worn_draw(coins.item_rects(it, X(97.5), Y(it["y"]), sc, flip=True, tool="codex"), ("buddy", "bdworn"))
 
     def wallet_changed(self):
         """Depois de comprar/vestir: redesenha a pilha e os itens nos mascotes."""
