@@ -67,22 +67,22 @@ def render(sprite, accent, flip):
 
 
 def preview(path, portraits):
-    image = Image.new("RGB", (300, 180), "#24222a")
+    image = Image.new("RGB", (300, 116), "#24222a")
     draw = ImageDraw.Draw(image)
     fonts = Path(os.environ["WINDIR"]) / "Fonts"
-    heading = ImageFont.truetype(str(fonts / "segoeuib.ttf"), 17)
-    body = ImageFont.truetype(str(fonts / "segoeui.ttf"), 13)
-    for y, (agent, name, status, usage) in zip(
-        (18, 100), (("claude", "Claude Code", "Trabalhando", (12, 64)), ("codex", "Codex", "Concluído", (8, 21)))
+    heading = ImageFont.truetype(str(fonts / "segoeuib.ttf"), 15)
+    body = ImageFont.truetype(str(fonts / "segoeui.ttf"), 12)
+    for x, (agent, name, status, usage) in zip(
+        (16, 156), (("claude", "Claude Code", "Trabalhando", (12, 64)), ("codex", "Codex", "Concluído", (8, 21)))
     ):
         accent, _ = AGENTS[agent]
-        image.paste(portraits[agent], (15, y))
-        draw.text((91, y), name, font=heading, fill="#fff5f0")
-        draw.text((91, y + 22), status, font=body, fill=accent)
-        for x, label, value in zip((91, 190), ("5h", "7d"), usage):
-            draw.text((x, y + 40), f"{label}  {value}%", font=body, fill="#e0d9e4")
-            draw.rectangle((x, y + 58, x + 80, y + 61), fill="#504859")
-            draw.rectangle((x, y + 58, x + round(80 * value / 100), y + 61), fill=accent)
+        image.paste(portraits[agent].resize((40, 38), Image.Resampling.NEAREST), (x, 9))
+        draw.text((x, 50), name, font=heading, fill="#fff5f0")
+        draw.text((x, 69), status, font=body, fill=accent)
+        for left, label, value in zip((x, x + 55), ("5h", "7d"), usage):
+            draw.text((left, 85), f"{label}  {value}%", font=body, fill="#e0d9e4")
+            draw.rectangle((left, 102, left + 40, 104), fill="#504859")
+            draw.rectangle((left, 102, left + round(40 * value / 100), 104), fill=accent)
     image.save(path)
 
 

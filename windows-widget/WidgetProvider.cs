@@ -12,30 +12,24 @@ internal sealed class WidgetProvider : IWidgetProvider
           "version": "1.5",
           "body": [
             {
-              "$data": "${agents}",
               "type": "ColumnSet",
-              "spacing": "Small",
               "columns": [
                 {
-                  "type": "Column", "width": "auto", "verticalContentAlignment": "Center",
+                  "$data": "${agents}",
+                  "type": "Column", "width": "stretch", "spacing": "Small",
                   "items": [
-                    {"type": "Image", "url": "${portrait}", "width": "54px", "altText": ""}
-                  ]
-                },
-                {
-                  "type": "Column", "width": "stretch", "verticalContentAlignment": "Center",
-                  "items": [
-                    {"type": "TextBlock", "text": "${name}", "weight": "Bolder", "size": "Small"},
+                    {"type": "Image", "url": "${portrait}", "width": "38px", "altText": ""},
+                    {"type": "TextBlock", "text": "${name}", "weight": "Bolder", "size": "Small", "spacing": "Small"},
                     {"type": "TextBlock", "text": "${status}", "color": "${statusColor}", "size": "Small", "spacing": "None", "wrap": true},
                     {
                       "$when": "${hasUsage}",
                       "type": "ColumnSet", "spacing": "None",
                       "columns": [
                         {
-                          "$data": "${usage}", "type": "Column", "width": "stretch", "spacing": "Small",
+                          "$data": "${usage}", "type": "Column", "width": "auto", "spacing": "Small",
                           "items": [
                             {"type": "TextBlock", "text": "${label}", "size": "Small", "isSubtle": true},
-                            {"type": "Image", "url": "${bar}", "width": "50px", "height": "3px", "spacing": "None", "altText": ""}
+                            {"type": "Image", "url": "${bar}", "width": "36px", "height": "3px", "spacing": "None", "altText": ""}
                           ]
                         }
                       ]
