@@ -88,10 +88,11 @@ def preview(path, portraits):
         card = ImageDraw.Draw(featured)
         card.text((113, 22), name, font=heading, fill="#fff5f0")
         card.text((113, 47), status, font=body, fill=accent)
-        for left, label, value in zip((113, 191), ("5h", "7d"), usage):
+        for left, label, value, reset in zip((113, 198), ("5h", "7d"), usage, ("22:20", "sex. 17:00")):
             card.text((left, 67), f"{label}  {value}%", font=body, fill="#e0d9e4")
             card.rectangle((left, 86, left + 48, 89), fill="#504859")
             card.rectangle((left, 86, left + round(48 * value / 100), 89), fill=accent)
+            card.text((left, 92), f"Renova {reset}", font=body, fill="#c7becd")
         featured.save(path.with_name(f"{agent.title()}Preview.png"))
         icon = Image.new("RGBA", (44, 44))
         icon.paste(portraits[agent].resize((44, 41), Image.Resampling.NEAREST), (0, 1))

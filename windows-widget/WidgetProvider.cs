@@ -70,7 +70,12 @@ internal sealed class WidgetProvider : IWidgetProvider
                           "$data": "${usage}", "type": "Column", "width": "auto", "spacing": "Small",
                           "items": [
                             {"type": "TextBlock", "text": "${label}", "size": "Small", "isSubtle": true},
-                            {"type": "Image", "url": "${bar}", "width": "40px", "height": "4px", "spacing": "None", "altText": ""}
+                            {"type": "Image", "url": "${bar}", "width": "40px", "height": "4px", "spacing": "None", "altText": ""},
+                            {
+                              "$when": "${resetText != ''}",
+                              "type": "TextBlock", "text": "${resetText}", "size": "Small", "isSubtle": true,
+                              "spacing": "None", "wrap": true
+                            }
                           ]
                         }
                       ]
@@ -213,7 +218,7 @@ internal sealed class WidgetProvider : IWidgetProvider
         };
         var windows = (agent?.GetProperty("usage").GetString() ?? "")
             .Split("  ", StringSplitOptions.RemoveEmptyEntries)
-            .Select(value => UsageBar(value, accent, light))
+            .Select(value => UsageBar(value, accent, light, ResetText(value.Split(' ', 2)[0], agent)))
             .ToArray();
         return new Agent(name, status, statusColor, Portrait(id, pose, animations), windows.Length > 0, windows);
     }
@@ -231,17 +236,31 @@ internal sealed class WidgetProvider : IWidgetProvider
         return uri;
     }
 
-    private static Usage UsageBar(string label, string accent, bool light)
+    private string ResetText(string window, JsonElement? agent)
+    {
+        if (agent is not { } source || !source.TryGetProperty("resets", out var resets)
+            || resets.ValueKind != JsonValueKind.Object || !resets.TryGetProperty(window, out var epoch)
+            || epoch.ValueKind != JsonValueKind.Number || !epoch.TryGetInt64(out var seconds)
+            || seconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            return "";
+
+        var reset = DateTimeOffset.FromUnixTimeSeconds(seconds).ToLocalTime();
+        var culture = CultureInfo.GetCultureInfo(pt ? "pt-BR" : "en-US");
+        var time = reset.ToString(reset.Date == DateTime.Today ? "HH:mm" : "ddd HH:mm", culture);
+        return pt ? $"Renova {time}" : $"Resets {time}";
+    }
+
+    private static Usage UsageBar(string label, string accent, bool light, string resetText)
     {
         var percent = label.Split(' ')[^1].Trim('~', '%');
         int.TryParse(percent, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value);
         var fill = Math.Clamp(value, 0, 100);
         var track = light ? "#d1cbd6" : "#514958";
         var svg = $"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 6"><rect width="100" height="6" fill="{track}"/><rect width="{fill}" height="6" fill="{accent}"/></svg>""";
-        return new Usage(label, "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(svg)));
+        return new Usage(label, "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(svg)), resetText);
     }
 
     private sealed record Agent(string name, string status, string statusColor, string portrait, bool hasUsage, Usage[] usage);
-    private sealed record Usage(string label, string bar);
+    private sealed record Usage(string label, string bar, string resetText);
     private sealed record WidgetInstance(string Definition, string? Data);
 }

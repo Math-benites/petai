@@ -3902,7 +3902,7 @@ class Pet:
             else:
                 sub, dur = tr("u.no_window"), ""
             blocks.append(dict(short=short, title=title, sub=sub, pct=pct / 100.0, right=tr("u.used", pct),
-                               pct_txt="%.0f%%" % pct, dur=dur))
+                               pct_txt="%.0f%%" % pct, dur=dur, reset=w["resets"] if live else None))
         if not blocks:
             blocks = [dict(short="5h", title=tr("u.session5"), sub=tr("cx.nodata"), pct=0.0, right="--", pct_txt="--", dur=""),
                       dict(short="7d", title=tr("u.week7"), sub="", pct=0.0, right="--", pct_txt="--", dur="")]
@@ -4077,6 +4077,17 @@ class Pet:
             codex_state = codex["widget_state"]
         else:
             codex_state = "active" if self.cx_working() else "idle"
+
+        claude_resets = {}
+        if self.claude_on:
+            for label, key in (("5h", "five_hour"), ("7d", "seven_day")):
+                window = cb.window_of(self.data, key)
+                reset = window[1] if window else None
+                if not window and label == "5h" and self.local and self.local["active"]:
+                    reset = self.local["reset"]
+                if reset and reset.timestamp() > now:
+                    claude_resets[label] = int(reset.timestamp())
+        codex_blocks = self.codex_view()[0] if self.codex_on else []
         snapshot = {
             "updated": int(now),
             "claude": {
@@ -4085,13 +4096,17 @@ class Pet:
                     f"{label} {'' if live else '~'}{pct:.0f}%"
                     for label, pct, _, live in self.usage_segments()
                 ),
+                "resets": claude_resets,
             },
             "codex": {
                 "state": codex_state if self.codex_on else "offline",
                 "usage": "  ".join(
                     f"{block['short']} {block['pct_txt']}"
-                    for block in self.codex_view()[0] if block["pct_txt"] != "--"
-                ) if self.codex_on else "",
+                    for block in codex_blocks if block["pct_txt"] != "--"
+                ),
+                "resets": {
+                    block["short"]: int(block["reset"]) for block in codex_blocks if block.get("reset")
+                },
             },
         }
         temp = WIDGET_SNAPSHOT.with_suffix(".tmp")
