@@ -115,12 +115,34 @@ def cx_recent_files(root, days=3, top=4):
     return out[:top]
 
 
+def cx_db_activity():
+    """Codex novo grava a atividade em ~/.codex/state_N.sqlite (threads.updated_at), nao mais nos rollouts. Epoch ou None."""
+    try:
+        import sqlite3
+        dbs = sorted(CODEX_DIR.glob("state_*.sqlite"), key=lambda p: p.name, reverse=True)
+        if not dbs:
+            return None
+        con = sqlite3.connect("file:%s?mode=ro" % dbs[0].as_posix(), uri=True, timeout=1)
+        try:
+            row = con.execute("select max(updated_at) from threads").fetchone()
+        finally:
+            con.close()
+        v = float(row[0]) if row and row[0] else None
+        return v / 1000.0 if v and v > 1e11 else v  # segundos (ou ms)
+    except Exception:
+        return None
+
+
 def cx_read():
     """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
     if not codex_logged_in():
         return None
     files = cx_recent_files(CODEX_SESS) if CODEX_SESS.exists() else []
-    res = {"p": None, "s": None, "mtime": files[0][0] if files else None, "path": str(files[0][1]) if files else None,
+    mt = files[0][0] if files else None
+    db = cx_db_activity()
+    if db and (not mt or db > mt):
+        mt = db
+    res = {"p": None, "s": None, "mtime": mt, "path": str(files[0][1]) if files else None,
            "widget_state": None}
     for index, (_, f) in enumerate(files):
         try:
