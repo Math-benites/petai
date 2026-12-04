@@ -10,6 +10,7 @@ import math
 import os
 import random
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -119,7 +120,6 @@ def cx_recent_files(root, days=3, top=4):
 def cx_db_activity():
     """Codex novo grava a atividade em ~/.codex/state_N.sqlite (threads.updated_at), nao mais nos rollouts. Epoch ou None."""
     try:
-        import sqlite3
         dbs = sorted(CODEX_DIR.glob("state_*.sqlite"), key=lambda p: p.name, reverse=True)
         if not dbs:
             return None
@@ -134,6 +134,35 @@ def cx_db_activity():
         return None
 
 
+def cx_turn_activity(now):
+    """Turn notifications from the running app server, without reading message content."""
+    try:
+        dbs = sorted(CODEX_DIR.glob("logs_*.sqlite"), key=lambda p: p.name, reverse=True)
+        if not dbs:
+            return None, 0
+        con = sqlite3.connect(dbs[0].resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)
+        try:
+            rows = con.execute("""
+                SELECT ts, process_uuid, feedback_log_body GLOB 'app-server event: turn/started *'
+                FROM logs
+                WHERE ts >= ? AND target = 'codex_app_server::outgoing_message'
+                  AND (feedback_log_body GLOB 'app-server event: turn/started *'
+                       OR feedback_log_body GLOB 'app-server event: turn/completed *')
+                ORDER BY ts, ts_nanos, id
+            """, (int(now) - 1800,)).fetchall()
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error, ValueError):
+        return None, 0
+
+    pending = {}
+    for _, process, started in rows:
+        pending[process] = max(0, pending.get(process, 0) + (1 if started else -1))
+    if any(pending.values()):
+        return "working", rows[-1][0]
+    return ("done", rows[-1][0]) if rows else (None, 0)
+
+
 def cx_read():
     """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
     if not codex_logged_in():
@@ -143,9 +172,10 @@ def cx_read():
     db = cx_db_activity()
     if db and (not mt or db > mt):
         mt = db
-    res = {"p": None, "s": None, "mtime": mt, "path": str(files[0][1]) if files else None,
-           "widget_state": None}
-    for index, (_, f) in enumerate(files):
+    now = time.time()
+    state, state_at = cx_turn_activity(now)
+    res = {"p": None, "s": None, "mtime": mt, "state": state, "state_at": state_at}
+    for index, (file_time, f) in enumerate(files):
         try:
             with open(f, "rb") as fh:
                 fh.seek(0, 2)
@@ -154,7 +184,7 @@ def cx_read():
                 lines = fh.read().decode("utf-8", "ignore").splitlines()
         except OSError:
             continue
-        if index == 0:
+        if index == 0 and state != "working" and now - file_time < 300 and file_time > state_at:
             states = {"task_started": "working", "task_complete": "done", "turn_aborted": "idle"}
             for ln in reversed(lines):
                 if not any(name in ln for name in states):
@@ -166,7 +196,12 @@ def cx_read():
                 if event.get("type") == "event_msg":
                     state = states.get((event.get("payload") or {}).get("type"))
                     if state:
-                        res["widget_state"] = state
+                        try:
+                            event_time = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).timestamp()
+                        except (KeyError, TypeError, ValueError, AttributeError):
+                            event_time = file_time
+                        if event_time > state_at and now - event_time < 300:
+                            res.update(state=state, state_at=event_time)
                         break
         for ln in reversed(lines):
             if '"rate_limits"' not in ln:
@@ -3876,9 +3911,19 @@ class Pet:
             return self.bar_hh()
         return 36 if self.cfg["compact"] else self.card_base_h
 
+    def cx_state(self):
+        cx = self.codex or {}
+        now = time.time()
+        state, state_at = cx.get("state"), cx.get("state_at", 0)
+        mtime = cx.get("mtime") or 0
+        if state == "working" and now - state_at < 1800:
+            return state
+        if state in ("done", "idle") and mtime <= state_at + 5:
+            return "done" if state == "done" and now - state_at < 300 else "idle"
+        return "active" if now - mtime < 30 else "idle"
+
     def cx_working(self):
-        m = (self.codex or {}).get("mtime")
-        return bool(m and time.time() - m < 30)
+        return self.cx_state() in ("working", "active")
 
     def codex_view(self):
         cx = self.codex or {}
@@ -3996,15 +4041,6 @@ class Pet:
         self.cx_t += 1
         try:
             if self.codex_on:
-                p = (self.codex or {}).get("path")
-                if p and self.cx_t % 4 == 0:
-                    was = self.cx_working()
-                    try:
-                        self.codex["mtime"] = os.stat(p).st_mtime
-                    except OSError:
-                        pass
-                    if was != self.cx_working():
-                        self.draw_codex()
                 if self.cx_t % 20 == 0 or (self.cx_working() and time.time() - self.cx_read_at > 15):
                     self.cx_refresh_async()
                 if self.cx_t % 4 == 0 or self.bd_ms is None:
@@ -4072,12 +4108,6 @@ class Pet:
         elif now - self.widget_claude_done_at < 300:
             claude_state = "done"
 
-        codex = self.codex or {}
-        if now - (codex.get("mtime") or 0) < 300 and codex.get("widget_state"):
-            codex_state = codex["widget_state"]
-        else:
-            codex_state = "active" if self.cx_working() else "idle"
-
         claude_resets = {}
         if self.claude_on:
             for label, key in (("5h", "five_hour"), ("7d", "seven_day")):
@@ -4099,7 +4129,7 @@ class Pet:
                 "resets": claude_resets,
             },
             "codex": {
-                "state": codex_state if self.codex_on else "offline",
+                "state": self.cx_state() if self.codex_on else "offline",
                 "usage": "  ".join(
                     f"{block['short']} {block['pct_txt']}"
                     for block in codex_blocks if block["pct_txt"] != "--"
