@@ -42,11 +42,52 @@ internal sealed class WidgetProvider : IWidgetProvider
         }
         """;
 
+    private const string FeaturedTemplate = """
+        {
+          "type": "AdaptiveCard",
+          "version": "1.5",
+          "body": [
+            {
+              "$data": "${agents}",
+              "type": "ColumnSet",
+              "columns": [
+                {
+                  "type": "Column", "width": "auto", "verticalContentAlignment": "Center",
+                  "items": [
+                    {"type": "Image", "url": "${portrait}", "width": "76px", "altText": ""}
+                  ]
+                },
+                {
+                  "type": "Column", "width": "stretch", "verticalContentAlignment": "Center",
+                  "items": [
+                    {"type": "TextBlock", "text": "${name}", "weight": "Bolder", "wrap": true},
+                    {"type": "TextBlock", "text": "${status}", "color": "${statusColor}", "size": "Small", "spacing": "None", "wrap": true},
+                    {
+                      "$when": "${hasUsage}",
+                      "type": "ColumnSet", "spacing": "Small",
+                      "columns": [
+                        {
+                          "$data": "${usage}", "type": "Column", "width": "auto", "spacing": "Small",
+                          "items": [
+                            {"type": "TextBlock", "text": "${label}", "size": "Small", "isSubtle": true},
+                            {"type": "Image", "url": "${bar}", "width": "40px", "height": "4px", "spacing": "None", "altText": ""}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+        """;
+
     private static readonly string SnapshotPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClaudeBar", "windows-widget.json");
 
     private readonly WidgetManager manager = WidgetManager.GetDefault();
-    private readonly Dictionary<string, string?> widgets = new();
+    private readonly Dictionary<string, WidgetInstance> widgets = new();
     private readonly Dictionary<string, string> portraits = new();
     private readonly Timer timer;
     private readonly bool pt = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pt";
@@ -55,7 +96,7 @@ internal sealed class WidgetProvider : IWidgetProvider
     public WidgetProvider()
     {
         foreach (var widget in manager.GetWidgetInfos())
-            widgets[widget.WidgetContext.Id] = null;
+            widgets[widget.WidgetContext.Id] = new WidgetInstance(widget.WidgetContext.DefinitionId, null);
 
         timer = new Timer(_ => Refresh(), null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
     }
@@ -75,7 +116,7 @@ internal sealed class WidgetProvider : IWidgetProvider
     private void Track(WidgetContext context)
     {
         lock (widgets)
-            widgets[context.Id] = null;
+            widgets[context.Id] = new WidgetInstance(context.DefinitionId, null);
         timer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(3));
     }
 
@@ -89,16 +130,27 @@ internal sealed class WidgetProvider : IWidgetProvider
             if (widgets.Count == 0)
                 return;
 
-            var data = ReadData();
-            foreach (var (id, previous) in widgets.ToArray())
+            var agents = ReadAgents();
+            foreach (var (id, widget) in widgets.ToArray())
             {
-                if (data == previous)
+                var selected = widget.Definition switch
+                {
+                    "PetaiClaude" => new[] { agents[0] },
+                    "PetaiCodex" => new[] { agents[1] },
+                    _ => agents
+                };
+                var data = JsonSerializer.Serialize(new { agents = selected });
+                if (data == widget.Data)
                     continue;
 
                 try
                 {
-                    manager.UpdateWidget(new WidgetUpdateRequestOptions(id) { Template = Template, Data = data });
-                    widgets[id] = data;
+                    manager.UpdateWidget(new WidgetUpdateRequestOptions(id)
+                    {
+                        Template = selected.Length == 1 ? FeaturedTemplate : Template,
+                        Data = data
+                    });
+                    widgets[id] = widget with { Data = data };
                 }
                 catch (System.Runtime.InteropServices.COMException)
                 {
@@ -112,7 +164,7 @@ internal sealed class WidgetProvider : IWidgetProvider
         }
     }
 
-    private string ReadData()
+    private Agent[] ReadAgents()
     {
         var animations = uiSettings.AnimationsEnabled;
         var light = uiSettings.GetColorValue(UIColorType.Background).R > 127;
@@ -125,7 +177,7 @@ internal sealed class WidgetProvider : IWidgetProvider
             var age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - root.GetProperty("updated").GetInt64();
             if (age is >= -5 and <= 20)
             {
-                return FormatCard(animations, light, root.GetProperty("claude"), root.GetProperty("codex"));
+                return FormatAgents(animations, light, root.GetProperty("claude"), root.GetProperty("codex"));
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
@@ -133,19 +185,16 @@ internal sealed class WidgetProvider : IWidgetProvider
         {
             // A missing, stale or invalid snapshot has the same display state.
         }
-        return FormatCard(animations, light);
+        return FormatAgents(animations, light);
     }
 
-    private string FormatCard(bool animations, bool light, JsonElement? claude = null, JsonElement? codex = null)
+    private Agent[] FormatAgents(bool animations, bool light, JsonElement? claude = null, JsonElement? codex = null)
     {
-        return JsonSerializer.Serialize(new
-        {
-            agents = new[]
-            {
-                FormatAgent("claude", "Claude Code", claude, animations, light ? "#a74627" : "#ef9a77", light),
-                FormatAgent("codex", "Codex", codex, animations, light ? "#155fa7" : "#64b9ff", light)
-            }
-        });
+        return
+        [
+            FormatAgent("claude", "Claude Code", claude, animations, light ? "#a74627" : "#ef9a77", light),
+            FormatAgent("codex", "Codex", codex, animations, light ? "#155fa7" : "#64b9ff", light)
+        ];
     }
 
     private Agent FormatAgent(string id, string name, JsonElement? agent, bool animations, string accent, bool light)
@@ -194,4 +243,5 @@ internal sealed class WidgetProvider : IWidgetProvider
 
     private sealed record Agent(string name, string status, string statusColor, string portrait, bool hasUsage, Usage[] usage);
     private sealed record Usage(string label, string bar);
+    private sealed record WidgetInstance(string Definition, string? Data);
 }

@@ -7,7 +7,7 @@ O cartão nativo mostra os mascotes, a atividade e as barras de uso de Claude Co
 1. Use um Windows 11 com **Configurações → Personalização → Tela de bloqueio → Widgets**. A instalação local de desenvolvimento requer o **Modo de Desenvolvedor**, o SDK do .NET 8 e Python 3.11 ou superior com Pillow (`python -m pip install Pillow`) para gerar os sprites a partir de `pet-assets`.
 2. Da pasta do repositório, execute `pwsh -File windows-widget/Install.ps1`. Use `-Dotnet` e `-Python` para informar caminhos específicos aos executáveis.
 3. Abra a versão do PETAI deste repositório. Deixe o PETAI em execução quando bloquear o computador.
-4. Em **Configurações → Personalização → Tela de bloqueio → Adicionar widget**, selecione **PETAI** e clique em **Adicionar widget**. Pressione **Win + L** para ver o cartão.
+4. Em **Configurações → Personalização → Tela de bloqueio → Adicionar widget**, adicione **PETAI - CLAUDE** e **PETAI - CODEX**. Cada cartão tem espaço para um mascote maior. Pressione **Win + L** para ver os widgets.
 
 Se o cartão indicar **Abra o PETAI**, verifique se o aplicativo está rodando e espere alguns segundos. A tela precisa estar ligada para exibir o cartão.
 

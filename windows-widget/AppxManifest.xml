@@ -5,7 +5,7 @@
          xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap uap3 com rescap">
-  <Identity Name="PETAI.WindowsWidget" Publisher="CN=PETAI" Version="1.0.0.0" />
+  <Identity Name="PETAI.WindowsWidget" Publisher="CN=PETAI" Version="1.2.0.0" />
   <Properties>
     <DisplayName>PETAI Widget</DisplayName>
     <PublisherDisplayName>PETAI</PublisherDisplayName>
@@ -40,6 +40,20 @@
                     <ThemeResources>
                       <Icons><Icon Path="Assets\Square44.png" /></Icons>
                       <Screenshots><Screenshot Path="Assets\Preview.png" DisplayAltText="Claude Code and Codex status card" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                  <Definition Id="PetaiClaude" DisplayName="PETAI - CLAUDE" Description="Claude Code activity and usage" AllowMultiple="false">
+                    <Capabilities><Capability><Size Name="small" /></Capability></Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Assets\ClaudeIcon.png" /></Icons>
+                      <Screenshots><Screenshot Path="Assets\ClaudePreview.png" DisplayAltText="Claude Code status card" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                  <Definition Id="PetaiCodex" DisplayName="PETAI - CODEX" Description="Codex activity and usage" AllowMultiple="false">
+                    <Capabilities><Capability><Size Name="small" /></Capability></Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Assets\CodexIcon.png" /></Icons>
+                      <Screenshots><Screenshot Path="Assets\CodexPreview.png" DisplayAltText="Codex status card" /></Screenshots>
                     </ThemeResources>
                   </Definition>
                 </Definitions>
