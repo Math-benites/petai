@@ -3,6 +3,7 @@
 Regra das moedas: 1 token-coin a cada 100% de uso da sessao de 5 h, SOMADO entre resets (25% + 25% + 50% = 1 moeda).
 Uma carteira por IA (claude / codex). So conta o uso novo: a primeira leitura vira so a linha de base (sem retroativo).
 Semana de 7 dias nao conta (seria contar o mesmo uso duas vezes)."""
+import math
 import time
 
 TOOLS = ("claude", "codex")
@@ -163,88 +164,198 @@ def worn_items(cfg, tool):
     return [ITEM[i] for i in w["worn"] if i in ITEM]
 
 
-# ---------------------------------------------------------------- janela da loja
-def open_shop(app):
-    """Janela da loja (Toplevel). 'app' e o Pet: usa app.root, app.cfg, app.save(), app.wallet_changed()."""
-    import tkinter as tk
-    from i18n import t as tr
-    if getattr(app, "shop_win", None):
+# ---------------------------------------------------------------- loja (painel desenhado no proprio canvas, sem janela)
+PW, PH = 312, 288
+GOLD, DARK = "#d9a441", "#1c1713"
+COIN = [".KKKK.", "KYYYYK", "KYGGYK", "KYGYYK", "KYYYYK", ".KKKK."]
+LIGHTER = {"#d9a441": "#f2c230", "#3d6b47": "#4f8a5b", "#254a30": "#2f6040", "#3b2c1c": "#4d3a25", "#241c15": "#33281d"}
+
+
+class Shop:
+    """Painel da loja sobre o canvas do pet. Abre/fecha no lugar (a janela cresce so o necessario)."""
+
+    def __init__(self, app):
+        self.app, self.hits, self.hov, self.burst, self.job = app, [], None, {}, None
+        self.tool = "claude" if app.claude_on or not app.codex_on else "codex"
+        self.t0 = time.time()
+        r = app.root
+        r.update_idletasks()
+        self.saved = (r.winfo_width(), r.winfo_height(), r.winfo_x(), r.winfo_y())
+        w, h, x, y = self.saved
+        nw, nh = max(w, PW), max(h, PH)
+        x = max(0, min(x, r.winfo_screenwidth() - nw))
+        y = max(0, min(y, r.winfo_screenheight() - nh - 40))
+        app.c.configure(width=nw, height=nh)
+        r.geometry("%dx%d+%d+%d" % (nw, nh, x, y))
+        self.tick()
+
+    # -- ciclo
+    def tick(self):
         try:
-            app.shop_win.deiconify()
-            app.shop_win.lift()
-            return
-        except tk.TclError:
-            app.shop_win = None
-    win = tk.Toplevel(app.root)
-    app.shop_win = win
-    win.title(tr("shop.title"))
-    win.configure(bg="#1f1d1b")
-    win.attributes("-topmost", True)
-    win.resizable(False, False)
-    state = {"tool": "claude" if app.claude_on or not app.codex_on else "codex"}
-    BG, FG, DIM = "#1f1d1b", "#e8e2d9", "#9a9187"
+            self.draw()
+            self.job = self.app.root.after(90, self.tick)
+        except Exception:  # noqa: BLE001
+            self.job = None
 
-    head = tk.Frame(win, bg=BG)
-    head.pack(fill="x", padx=12, pady=(10, 4))
-    tabs = {}
-    body = tk.Frame(win, bg=BG)
-    coins_lbl = tk.Label(win, bg=BG, fg="#f2c230", font=("Segoe UI", 12, "bold"))
+    def close(self, restore=True):
+        app = self.app
+        if self.job:
+            try:
+                app.root.after_cancel(self.job)
+            except Exception:  # noqa: BLE001
+                pass
+            self.job = None
+        app.shop = None
+        try:
+            app.c.delete("shop")
+            app.c.configure(cursor="")
+            if restore:
+                w, h, x, y = self.saved
+                app.c.configure(width=w, height=h)
+                app.root.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        except Exception:  # noqa: BLE001
+            pass
 
-    def refresh():
-        for t_, b in tabs.items():
-            b.configure(relief="sunken" if t_ == state["tool"] else "raised", bg="#3a3530" if t_ == state["tool"] else "#2a2724")
-        tool = state["tool"]
-        w = wallet(app.cfg, tool)
-        coins_lbl.configure(text=tr("shop.coins", w["coins"]))
-        for ch in body.winfo_children():
-            ch.destroy()
-        for it in ITEMS:
-            row = tk.Frame(body, bg=BG)
-            row.pack(fill="x", pady=2)
-            cv = tk.Canvas(row, width=70, height=34, bg="#8a8378", highlightthickness=0)
-            cv.pack(side="left", padx=(0, 8))
-            for (x, y, ww, hh, col) in item_rects(it, 35, 30 if it["slot"] == "head" else 6, 0.3):
-                cv.create_rectangle(x, y, x + ww, y + hh, fill=col, width=0)
-            tk.Label(row, text=tr("item." + it["id"]), bg=BG, fg=FG, width=22, anchor="w", font=("Segoe UI", 10)).pack(side="left")
-            owned, worn = it["id"] in w["owned"], it["id"] in w["worn"]
-            if not owned:
-                lack = it["price"] - w["coins"]
-                txt = "%s · %d" % (tr("shop.buy"), it["price"]) if lack <= 0 else tr("shop.need", lack)
-                b = tk.Button(row, text=txt, width=14, state="normal" if lack <= 0 else "disabled",
-                              command=lambda i=it["id"]: act("buy", i))
-            else:
-                b = tk.Button(row, text=tr("shop.unequip") if worn else tr("shop.equip"), width=14,
-                              bg="#355c3a" if worn else "#2a2724", fg=FG, command=lambda i=it["id"]: act("wear", i))
-            b.pack(side="right")
+    # -- desenho
+    def _r(self, x0, y0, x1, y1, fill, outline="", stipple=""):
+        kw = dict(fill=fill, width=1 if outline else 0, tags="shop")
+        if outline:
+            kw["outline"] = outline
+        if stipple:
+            kw["stipple"] = stipple
+        self.app.c.create_rectangle(x0, y0, x1, y1, **kw)
 
-    def act(kind, item_id):
-        tool = state["tool"]
-        if kind == "buy":
-            if buy(app.cfg, tool, item_id):
-                toggle_wear(app.cfg, tool, item_id)  # compra ja veste
+    def _coin(self, x, y, dim=False):
+        pal = {"K": "#4a3a28", "Y": "#7a6a55", "G": "#8a7a65"} if dim else {"K": "#5a3a1a", "Y": "#f2c230", "G": "#fff0a0"}
+        for j, row in enumerate(COIN):
+            for i, ch in enumerate(row):
+                if ch != ".":
+                    self._r(x + i, y + j, x + i + 1, y + j + 1, pal[ch])
+
+    def _btn(self, x0, y0, x1, y1, fill, key, label=None, fg="#1c1713", price=None, dim=False, outline=""):
+        app = self.app
+        if self.hov == key and fill in LIGHTER:
+            fill = LIGHTER[fill]
+        self._r(x0, y0 + 1, x1, y1 + 1, "#0d0a07")  # sombra
+        self._r(x0, y0, x1, y1, fill, outline)
+        if not dim:
+            self._r(x0 + 1, y0 + 1, x1 - 1, y0 + 2, "#ffffff", stipple="gray25")
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        if price is not None:
+            tw = 9 + 7 * len(str(price))
+            self._coin(cx - tw / 2.0, cy - 3, dim)
+            app.c.create_text(cx - tw / 2.0 + 10, cy, text=str(price), anchor="w", fill=fg, font=app.f_mono_s, tags="shop")
         else:
-            toggle_wear(app.cfg, tool, item_id)
-        app.save()
-        app.wallet_changed()
-        refresh()
+            app.c.create_text(cx, cy, text=label, fill=fg, font=app.f_mono_s, tags="shop")
+        self.hits.append((x0, y0, x1, y1, key))
 
-    def pick(t_):
-        state["tool"] = t_
-        refresh()
+    def draw(self):
+        app, c = self.app, self.app.c
+        from i18n import t as tr
+        c.delete("shop")
+        self.hits = []
+        t = time.time() - self.t0
+        w = wallet(app.cfg, self.tool)
+        self._r(0, 0, PW, PH, DARK, GOLD)
+        self._r(1, 1, PW - 1, 32, "#2a2119")
+        # abas
+        for i, (tool, label, dot) in enumerate((("claude", "Claude", "#e07a5f"), ("codex", "Codex", "#4aa3ff"))):
+            x = 8 + i * 74
+            on = tool == self.tool
+            self._btn(x, 7, x + 68, 27, "#3b2c1c" if on else "#241c15", ("tab", tool), "   " + label,
+                      fg="#f4e9d8" if on else "#8a7a65", outline=GOLD if on else "#4a3a28", dim=True)
+            self._r(x + 7, 15, x + 11, 19, dot)
+        # saldo
+        self._coin(166, 13)
+        c.create_text(177, 17, text=str(w["coins"]), anchor="w", fill="#f2c230", font=app.f_mono_s, tags="shop")
+        # fechar
+        self._btn(PW - 26, 8, PW - 8, 26, "#3b2c1c", ("close", 0), "x", fg="#e8e2d9", dim=True, outline="#4a3a28")
+        # cartoes
+        cw, ch = 94, 76
+        for n, it in enumerate(ITEMS):
+            x = 8 + (n % 3) * (cw + 6)
+            y = 38 + (n // 3) * (ch + 6)
+            owned, worn = it["id"] in w["owned"], it["id"] in w["worn"]
+            can = (not owned) and w["coins"] >= it["price"]
+            edge = "#4cd37a" if worn else (GOLD if can else ("#8a6a3a" if owned else "#3a2d20"))
+            self._r(x, y, x + cw, y + ch, "#2a2119", edge)
+            self._r(x + 4, y + 4, x + cw - 4, y + 42, "#5f574b")
+            bob = int(round(math.sin(t * 3.0 + n) * 1.5)) if (owned or can) else 0
+            ay = (y + 38 if it["slot"] == "head" else y + 14) + bob
+            for (rx, ry, rw, rh, col) in item_rects(it, x + cw / 2.0, ay, 0.29):
+                self._r(rx, ry, rx + rw, ry + rh, col, stipple="" if (owned or can) else "gray50")
+            if can:  # brilhinhos: da pra comprar
+                for k in range(3):
+                    ph = (t * 1.3 + n * 0.37 + k * 0.33) % 1.0
+                    if ph < 0.45:
+                        sx_, sy_ = x + 10 + (k * 29 + n * 7) % (cw - 22), y + 8 + (k * 11 + n * 5) % 26
+                        a = 1 if ph < 0.22 else 0
+                        self._r(sx_ - a, sy_, sx_ + a + 1, sy_ + 1, "#fff0a0")
+                        self._r(sx_, sy_ - a, sx_ + 1, sy_ + a + 1, "#fff0a0")
+            b0 = self.burst.get(it["id"])
+            if b0 is not None:
+                bt = time.time() - b0
+                if bt > 0.8:
+                    self.burst.pop(it["id"], None)
+                else:
+                    for k in range(10):
+                        ang = k * 0.628
+                        rr = 4 + bt * 40
+                        px, py = x + cw / 2.0 + math.cos(ang) * rr, y + 22 + math.sin(ang) * rr * 0.6
+                        self._r(px, py, px + 2, py + 2, "#fff0a0" if k % 2 else "#f2c230")
+            c.create_text(x + cw / 2.0, y + 49, text=tr("item." + it["id"]), fill="#e8e2d9" if (owned or can) else "#8a7a65",
+                          font=app.f_tiny, tags="shop")
+            b = (x + 6, y + 56, x + cw - 6, y + 71)
+            if worn:
+                self._btn(*b, "#254a30", ("wear", it["id"]), tr("shop.unequip"), fg="#bff0cc", outline="#4cd37a")
+            elif owned:
+                self._btn(*b, "#3d6b47", ("wear", it["id"]), tr("shop.equip"), fg="#eafff0")
+            elif can:
+                self._btn(*b, GOLD, ("buy", it["id"]), price=it["price"])
+            else:
+                self._btn(*b, "#2f261c", ("buy", it["id"]), price=it["price"], fg="#7a6a55", dim=True)
+        c.tag_raise("shop")
 
-    for t_, label in (("claude", "Claude"), ("codex", "Codex")):
-        b = tk.Button(head, text=label, width=12, fg=FG, bd=2, command=lambda x=t_: pick(x))
-        b.pack(side="left", padx=(0, 6))
-        tabs[t_] = b
-    coins_lbl.pack(anchor="w", padx=14)
-    body.pack(fill="x", padx=12, pady=6)
-    tk.Label(win, text=tr("shop.hint"), bg=BG, fg=DIM, font=("Segoe UI", 9), wraplength=420, justify="left").pack(padx=12, pady=(0, 10), anchor="w")
-    refresh()
+    # -- mouse
+    def _hit(self, x, y):
+        for (x0, y0, x1, y1, key) in reversed(self.hits):
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return key
+        return None
 
-    def on_close():
-        app.shop_win = None
-        win.destroy()
+    def hover(self, x, y):
+        self.hov = self._hit(x, y)
+        self.app.c.configure(cursor="hand2" if self.hov else "")
 
-    win.protocol("WM_DELETE_WINDOW", on_close)
-    app.root.update_idletasks()
-    win.geometry("+%d+%d" % (max(0, app.root.winfo_x() + 20), max(0, app.root.winfo_y() + 40)))
+    def click(self, x, y):
+        """True se o clique caiu no painel (consumido)."""
+        if not (0 <= x <= PW and 0 <= y <= PH):
+            return False
+        key = self._hit(x, y)
+        app = self.app
+        if not key:
+            return True
+        kind, arg = key
+        if kind == "close":
+            self.close()
+        elif kind == "tab":
+            self.tool = arg
+        else:
+            if kind == "buy":
+                if buy(app.cfg, self.tool, arg):
+                    toggle_wear(app.cfg, self.tool, arg)
+                    self.burst[arg] = time.time()
+            else:
+                toggle_wear(app.cfg, self.tool, arg)
+            app.save()
+            app.wallet_changed()
+        return True
+
+
+def open_shop(app):
+    """Abre (ou fecha) a loja: painel no proprio canvas, sem janela extra."""
+    cur = getattr(app, "shop", None)
+    if cur:
+        cur.close()
+    else:
+        app.shop = Shop(app)

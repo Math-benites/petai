@@ -1052,7 +1052,7 @@ class Pet:
         self.usage_busy = False
         self.busy_since = 0.0
         self.limit_claude = self.limit_codex = False
-        self.shop_win, self.shop_rect = None, None
+        self.shop, self.shop_rect = None, None
         self.err = ""
         self.load_cached_usage()
 
@@ -1468,6 +1468,8 @@ class Pet:
         return ("w" if x >= self.win_w - GRIP else "") + ("h" if y >= self.height - GRIP else "")
 
     def on_motion(self, e):
+        if self.shop:
+            return self.shop.hover(e.x, e.y)
         z = self.grip_zone(e.x, e.y)
         self.c.configure(cursor={"w": "sb_h_double_arrow", "h": "sb_v_double_arrow", "wh": "size_nw_se"}.get(z, ""))
 
@@ -1569,10 +1571,12 @@ class Pet:
         if self.moved:
             self.save()
             return
+        if self.shop and self.shop.click(e.x, e.y):
+            return
         # botao de minimizar (canto superior direito)
         if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= self.card_w - 24 and e.y <= 24):
             return self.hide_to_tray()
-        if self.shop_rect and self.shop_rect[0] <= e.x <= self.shop_rect[2] and self.shop_rect[1] <= e.y <= self.shop_rect[3]:
+        if not self.shop and self.shop_rect and self.shop_rect[0] <= e.x <= self.shop_rect[2] and self.shop_rect[1] <= e.y <= self.shop_rect[3]:
             return coins.open_shop(self)
         # clique simples
         if self.in_char(e.x, e.y):
@@ -3581,16 +3585,59 @@ class Pet:
         self.shop_rect = None
         if (self.mode == "card" and self.cfg["compact"]) or self.sch < 20:
             return
-        u = 2 if self.sch >= 70 else 1
-        bag = ["..KKK..", ".KYYYK.", "KYYYYYK", "KYYGYYK", "KYYYYYK", ".KKKKK."]
-        pal = {"K": "#5a3a1a", "Y": "#d9a441", "G": "#fff0a0"}
-        x0, y0 = self.sx + 4, self.sy_ + 4
-        for j, row in enumerate(bag):
-            for i, ch in enumerate(row):
-                if ch != ".":
-                    c.create_rectangle(x0 + i * u, y0 + j * u, x0 + (i + 1) * u, y0 + (j + 1) * u, fill=pal[ch], width=0,
-                                       tags="shopbtn")
-        self.shop_rect = (x0 - 2, y0 - 2, x0 + 7 * u + 2, y0 + 6 * u + 2)
+        u = 2 if self.sch >= 60 else 1
+        coin = [".KKKK.", "KYYYYK", "KYGGYK", "KYGYYK", "KYYYYK", ".KKKK."]
+        pal = {"K": "#5a3a1a", "Y": "#f2c230", "G": "#fff0a0"}
+        pad = 2 * u
+        bw, bh = 6 * u + 2 * pad, 6 * u + 2 * pad
+        x0, y0 = self.sx + 5, self.sy_ + 5
+        c.create_rectangle(x0 + 1, y0 + 2, x0 + bw + 1, y0 + bh + 2, fill="#000000", stipple="gray50", width=0, tags="shopbtn")
+        c.create_rectangle(x0, y0, x0 + bw, y0 + bh, fill="#3b2c1c", outline="#d9a441", width=1, tags="shopbtn")
+        c.create_line(x0 + 1, y0 + 1, x0 + bw - 1, y0 + 1, fill="#6b4f2e", tags="shopbtn")
+        self.shop_geo = (x0 + pad, y0 + pad, u)
+        self.draw_shop_coin(1.0, True)
+        self.shop_rect = (x0, y0, x0 + bw, y0 + bh)
+        if not getattr(self, "shop_spin_job", None):
+            self.shop_spin_job = self.root.after(random.randint(4000, 9000), self.shop_spin)
+
+    def draw_shop_coin(self, f, heads):
+        """Moeda do botao; f = largura relativa (1 = de frente, ~0 = de lado) para o giro."""
+        c = self.c
+        c.delete("shopcoin")
+        gx, gy, u = self.shop_geo
+        cx, w = gx + 3 * u, max(1.0, 6 * u * f)
+        rows = (4, 6, 6, 6, 6, 4)
+        for j, n in enumerate(rows):
+            ww = max(1.0, w * n / 6)
+            x1, x2 = cx - ww / 2, cx + ww / 2
+            y1, y2 = gy + j * u, gy + (j + 1) * u
+            c.create_rectangle(x1, y1, x2, y2, fill="#5a3a1a", width=0, tags=("shopcoin", "shopbtn"))
+            if ww > 2:
+                c.create_rectangle(x1 + 1, y1, x2 - 1, y2, fill="#f2c230", width=0, tags=("shopcoin", "shopbtn"))
+        if w > 2.5 * u:  # emblema: cara = brilho, coroa = marca escura
+            col = "#fff0a0" if heads else "#b8860b"
+            ew = w * (2 / 6 if heads else 3 / 6)
+            c.create_rectangle(cx - ew / 2, gy + 2 * u, cx + ew / 2, gy + 4 * u, fill=col, width=0, tags=("shopcoin", "shopbtn"))
+        elif w > 1.5 * u:
+            c.create_rectangle(cx - 0.5, gy + u, cx + 0.5, gy + 5 * u, fill="#b8860b", width=0, tags=("shopcoin", "shopbtn"))
+        if not self.shop:
+            c.tag_raise("shopbtn")
+
+    def shop_spin(self, step=0):
+        """Giro eventual da moeda (cara -> coroa -> cara) para chamar a atencao para a loja."""
+        self.shop_spin_job = None
+        try:
+            if not self.shop_rect or not self.root.winfo_exists():
+                return
+            seq = [1, .7, .35, .08, .35, .7, 1, .7, .35, .08, .35, .7, 1]
+            if step >= len(seq):
+                self.draw_shop_coin(1.0, True)
+                self.shop_spin_job = self.root.after(random.randint(8000, 16000), self.shop_spin)
+                return
+            self.draw_shop_coin(seq[step], step < 4 or step >= 10)
+            self.shop_spin_job = self.root.after(70, self.shop_spin, step + 1)
+        except tk.TclError:
+            pass
 
     def draw_extras(self):
         self.draw_pile()
@@ -3703,6 +3750,8 @@ class Pet:
 
     def relayout(self):
         """Recalcula altura (linha do Codex entra/sai) e redesenha."""
+        if self.shop:
+            self.shop.close(restore=False)
         self.joke_abort()
         self.parts_clear()
         for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
