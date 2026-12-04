@@ -75,6 +75,7 @@ S = {
     "q.wizard2": "哎呀，只是个 console.log。",
     "limit.sign": "马上回来",
     "m.shop": "商店(帽子和道具)...",
+    "m.pile": "在场景中显示金币",
     "shop.title": "PETAI 商店",
     "shop.coins": "Token 币:%d",
     "shop.buy": "购买",

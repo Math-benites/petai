@@ -88,6 +88,7 @@ S = {
     "q.wizard2": "Oops. It was just a console.log.",
     "limit.sign": "BE RIGHT BACK",
     "m.shop": "Shop (hats and items)...",
+    "m.pile": "Show coins in the scene",
     "shop.title": "PETAI Shop",
     "shop.coins": "Token-coins: %d",
     "shop.buy": "Buy",

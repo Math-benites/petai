@@ -75,6 +75,7 @@ S = {
     "q.wizard2": "Oups. Juste un console.log.",
     "limit.sign": "JE REVIENS VITE",
     "m.shop": "Boutique (chapeaux et objets)...",
+    "m.pile": "Afficher les pièces dans la scène",
     "shop.title": "Boutique PETAI",
     "shop.coins": "Token-coins : %d",
     "shop.buy": "Acheter",

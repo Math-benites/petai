@@ -75,6 +75,7 @@ S = {
     "q.wizard2": "あれ、ただの console.log だった。",
     "limit.sign": "すぐ戻ります",
     "m.shop": "ショップ(帽子とアイテム)...",
+    "m.pile": "シーンにコインを表示",
     "shop.title": "PETAIショップ",
     "shop.coins": "トークンコイン:%d",
     "shop.buy": "購入",

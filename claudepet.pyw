@@ -1091,6 +1091,8 @@ class Pet:
                                  command=lambda: self.set_env("env_sea", {"auto": None, "yes": True, "no": False}[self.env_s.get()]))
         self.menu.add_cascade(label=tr("m.env"), menu=envm)
         self.menu.add_command(label=tr("m.shop"), command=lambda: coins.open_shop(self))
+        self.pile_var = tk.BooleanVar(value=self.cfg.get("show_pile", True))
+        self.menu.add_checkbutton(label=tr("m.pile"), variable=self.pile_var, command=self.toggle_pile)
         self.menu.add_separator()
         self.upd_var = tk.BooleanVar(value=bool(self.cfg.get("auto_update", True)))
         self.menu.add_checkbutton(label=tr("m.autoupdate"), variable=self.upd_var, command=self.toggle_auto_update)
@@ -3518,11 +3520,16 @@ class Pet:
             return self.sx + 6
         return self.sx + self.scw - width_px - 6
 
+    def toggle_pile(self):
+        self.cfg["show_pile"] = bool(self.pile_var.get())
+        self.save()
+        self.draw_pile()
+
     def draw_pile(self):
         """Pilha de moedas em pixel art no chao (uma por IA). A cor muda por faixa: bronze, prata, ouro, esmeralda, diamante."""
         c = self.c
         c.delete("pile")
-        if self.mode == "card" and self.cfg["compact"]:
+        if (self.mode == "card" and self.cfg["compact"]) or not self.cfg.get("show_pile", True):
             return
         gy, u = self.pile_geom()
         for tool, on in (("claude", self.claude_on and not self.limit_claude),
@@ -3549,7 +3556,7 @@ class Pet:
         except tk.TclError:
             return
         visible = (tool == "claude" and not self.limit_claude) or (tool == "codex" and self.bd_visible() and not self.limit_codex)
-        if visible:
+        if visible and self.cfg.get("show_pile", True):
             gy, u = self.pile_geom()
             pal = coins.coin_palette(coins.wallet(self.cfg, tool)["coins"])
             _, w, _ = coins.pile_layout(coins.wallet(self.cfg, tool)["coins"], 7 if tool == "claude" else 13)
