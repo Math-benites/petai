@@ -187,7 +187,7 @@ def check_source():
         raise RuntimeError("Program files not found next to the installer: " + ", ".join(missing))
 
 
-def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None):
+def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None, notify=None):
     check_source()
     dest = Path(opts["dir"]).expanduser()
     log(tr("s.log_closing", NAME))
@@ -244,7 +244,12 @@ def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None):
     log(tr("s.log_reg"))
     if opts.get("widget"):
         log(tr("s.log_widget"))
+        if widget_supported() and not devmode_on():
+            log(tr("s.devmode_msg"))
+            if notify:
+                notify(tr("s.devmode_msg"))  # avisa antes de abrir as Configuracoes
         if widget_supported() and run_widget_script(dest, [] if not opts.get("silent") else ["-NoWait"], log, pump):
+            opts["widget_ok"] = True
             log(tr("s.log_widget_ok"))
         else:
             log(tr("s.log_widget_fail"))  # nao e fatal: o resto ja esta instalado
@@ -282,6 +287,15 @@ def widget_supported():
     try:
         return sys.getwindowsversion().build >= 22000
     except AttributeError:
+        return False
+
+
+def devmode_on():
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock") as k:
+            return winreg.QueryValueEx(k, "AllowDevelopmentWithoutDevLicense")[0] == 1
+    except OSError:
         return False
 
 
@@ -340,6 +354,7 @@ class Wizard:
         self.v_purge = tk.BooleanVar(value=False)
         self.page = 0
         self.done_dir = None
+        self.widget_ok = False
 
         side = tk.Canvas(r, width=170, height=360, bg=DARK, highlightthickness=0)
         side.place(x=0, y=0)
@@ -408,12 +423,16 @@ class Wizard:
                      tr("s.sum_weather", a=yn(self.v_weather), b=tr("s.bar") if self.v_mode.get() == "bar" else tr("s.card"))]
             for ln in lines:
                 self.label(ln, pad=(0, 3))
+            if self.v_widget.get():
+                self.label(tr("s.widget_note"), color="#a05a00", pad=(8, 0))
             self.label(tr("s.close_note", NAME), color="#555", pad=(10, 0))
             self.btn_next.configure(text=tr("s.install"))
         elif self.page == 3:
             self.label(tr("s.done"), 13, True, (6, 8))
             self.label(tr("s.done_body", app=NAME, dir=self.done_dir), pad=(0, 8))
             self.label(tr("s.done_tip"), color="#555")
+            if self.widget_ok:
+                self.label(tr("s.done_widget"), color="#a05a00", pad=(8, 0))
             ttk.Checkbutton(self.body, text=tr("s.launch_now", NAME), variable=self.v_launch).pack(anchor="w", pady=10)
             self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
@@ -485,7 +504,9 @@ class Wizard:
         opts = dict(dir=self.dir.get(), startmenu=self.v_start.get(), desktop=self.v_desktop.get(), autostart=self.v_auto.get(),
                     weather=self.v_weather.get(), mode=self.v_mode.get(), widget=self.v_widget.get())
         try:
-            self.done_dir = do_install(opts, lg, step, self.root.update)
+            self.done_dir = do_install(opts, lg, step, self.root.update,
+                                       lambda m: messagebox.showinfo(NAME, m, parent=self.root))
+            self.widget_ok = bool(opts.get("widget_ok"))
         except Exception as ex:  # noqa: BLE001
             messagebox.showerror(NAME, tr("s.err_install", ex))
             self.btn_cancel.state(["!disabled"])
