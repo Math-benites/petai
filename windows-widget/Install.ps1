@@ -1,4 +1,4 @@
-param([string]$Dotnet = 'dotnet', [switch]$Uninstall)
+param([string]$Dotnet = 'dotnet', [string]$Python = 'python', [switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 
 $settings = Join-Path $env:APPDATA 'ClaudeBar'
@@ -25,13 +25,15 @@ $stage = Join-Path $env:TEMP ('petai-widget-' + [guid]::NewGuid().ToString('N'))
 try {
     & $Dotnet publish (Join-Path $PSScriptRoot 'PetaiWidget.csproj') -c Release -r $runtime --self-contained true -o $stage
     if ($LASTEXITCODE -ne 0) { throw 'PETAI Widget build failed.' }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Assets') -Destination $stage -Recurse -Force
+    & $Python (Join-Path $PSScriptRoot 'build_art.py') (Join-Path $stage 'Assets')
+    if ($LASTEXITCODE -ne 0) { throw 'PETAI widget art build failed. Use a Python environment with Pillow installed.' }
 
     Get-Process -Name 'PetaiWidget' -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq (Join-Path $install 'PetaiWidget.exe') } |
         Stop-Process
     New-Item -ItemType Directory -Path $install, $settings -Force | Out-Null
     Copy-Item -Path (Join-Path $stage '*') -Destination $install -Recurse -Force
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Assets') -Destination $install -Recurse -Force
     $manifest = Join-Path $install 'AppxManifest.xml'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination $manifest -Force
     Add-AppxPackage -Register $manifest
