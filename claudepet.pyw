@@ -23,6 +23,7 @@ from tkinter import simpledialog
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import claudebar as cb  # noqa: E402  (reaproveita fetch_api/local_estimate/window_of)
+import coins  # noqa: E402  (token-coins, pilha de moedas e loja de itens)
 import scenery  # noqa: E402  (ambiente do cenario: rural/cidade/capital, com ou sem mar)
 import i18n  # noqa: E402  (textos traduzidos: ingles por padrao)
 from i18n import t as tr  # noqa: E402
@@ -1016,6 +1017,7 @@ class Pet:
         self.usage_busy = False
         self.busy_since = 0.0
         self.limit_claude = self.limit_codex = False
+        self.shop_win, self.shop_rect = None, None
         self.err = ""
         self.load_cached_usage()
 
@@ -1053,6 +1055,7 @@ class Pet:
             envm.add_radiobutton(label=tr(lab), value=key, variable=self.env_s,
                                  command=lambda: self.set_env("env_sea", {"auto": None, "yes": True, "no": False}[self.env_s.get()]))
         self.menu.add_cascade(label=tr("m.env"), menu=envm)
+        self.menu.add_command(label=tr("m.shop"), command=lambda: coins.open_shop(self))
         self.menu.add_separator()
         self.upd_var = tk.BooleanVar(value=bool(self.cfg.get("auto_update", True)))
         self.menu.add_checkbutton(label=tr("m.autoupdate"), variable=self.upd_var, command=self.toggle_auto_update)
@@ -1166,6 +1169,7 @@ class Pet:
         self.c.tag_raise("bubble")
         self.stack()
         self.draw_limit_signs()
+        self.draw_extras()
 
     def preview_day(self):
         """Acelera o dia (5h -> 21h em ~20s) para ver o sol atravessar o ceu."""
@@ -1533,6 +1537,8 @@ class Pet:
         # botao de minimizar (canto superior direito)
         if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= self.card_w - 24 and e.y <= 24):
             return self.hide_to_tray()
+        if self.shop_rect and self.shop_rect[0] <= e.x <= self.shop_rect[2] and self.shop_rect[1] <= e.y <= self.shop_rect[3]:
+            return coins.open_shop(self)
         # clique simples
         if self.in_char(e.x, e.y):
             self.poke()
@@ -1923,7 +1929,7 @@ class Pet:
     def stack(self):
         """Ordem de empilhamento: bg < efeitos baixos < mascote < efeitos altos < balao < abertura."""
         c = self.c
-        for above, tag in (("bg", "fxlow"), ("fxlow", "buddy"), ("buddy", "helper"), ("helper", "char"), ("char", "fxhigh"), ("fxhigh", "bubble"), ("bubble", "boot")):
+        for above, tag in (("bg", "fxlow"), ("fxlow", "pile"), ("pile", "buddy"), ("buddy", "helper"), ("helper", "char"), ("char", "fxhigh"), ("fxhigh", "bubble"), ("bubble", "shopbtn"), ("shopbtn", "boot")):
             if c.find_withtag(above) and c.find_withtag(tag):
                 c.tag_raise(tag, above)
 
@@ -2393,6 +2399,7 @@ class Pet:
         self.stack()
         if self.cfg["compact"] and self.mode != "bar":
             c.itemconfigure("char", state="hidden")
+        self.draw_worn_claude(spr, s, ox, oy, flip)
         if self.limit_claude:
             c.move("char", -5000, 0)  # 100% do limite: o mascote some, fica so a placa (a animacao so troca estados, nao posicao)
 
@@ -3432,6 +3439,7 @@ class Pet:
                     self.last_api = now - USAGE_POLL + 60  # token expirado/rede: tenta de novo em 1 min (nao e 429)
 
     def after_usage(self):
+        self.wallet_update()
         self.save()
         self.draw_limit_signs()
         if (self.claude_on_new, self.codex_on_new) != (self.claude_on, self.codex_on):
@@ -3441,6 +3449,155 @@ class Pet:
         self.draw_status()
         if self.cfg["expanded"]:
             self.draw_card()
+
+    # ---------- token-coins, pilha e itens ----------
+    def wallet_update(self):
+        """Soma o uso novo da sessao de 5 h de cada IA na carteira (1 moeda a cada 100% acumulado)."""
+        got = {}
+        try:
+            if self.claude_on and self.data:
+                w5 = (self.data or {}).get("five_hour") or {}
+                if w5.get("resets_at") and w5.get("utilization") is not None:
+                    n = coins.accrue(self.cfg, "claude", float(w5["utilization"]), cb.parse_ts(w5["resets_at"]).timestamp())
+                    if n:
+                        got["claude"] = n
+            if self.codex_on and self.codex and self.codex.get("p"):
+                cp = self.codex["p"]
+                n = coins.accrue(self.cfg, "codex", cp.get("pct"), cp.get("resets"))
+                if n:
+                    got["codex"] = n
+        except (ValueError, TypeError, KeyError):
+            return
+        if got:
+            self.save()
+            for tool, n in got.items():
+                self.coin_drop(tool, n)
+
+    def pile_geom(self, tool):
+        """(x_esquerda, y_chao, largura_da_moeda, altura_da_moeda) da pilha de cada IA."""
+        X, Y, s, u = self.act_geo()
+        cw_ = max(4, round(self.cw * 0.075))
+        ch_ = max(2, round(cw_ * 0.44))
+        gy = Y(156)
+        if tool == "claude":
+            return self.sx + 8, gy, cw_, ch_
+        return self.sx + self.scw - 11 * cw_ - 4, gy, cw_, ch_
+
+    def draw_pile(self):
+        """Pilha de moedas no chao (uma por IA). A cor muda por faixa: bronze, prata, ouro, esmeralda, diamante."""
+        c = self.c
+        c.delete("pile")
+        if self.mode == "card" and self.cfg["compact"]:
+            return
+        for tool, on in (("claude", self.claude_on and not self.limit_claude),
+                         ("codex", self.codex_on and self.bd_visible() and not self.limit_codex)):
+            n_all = coins.wallet(self.cfg, tool)["coins"]
+            if not on or n_all <= 0:
+                continue
+            _, _, rim, face, shine = coins.tier_of(n_all)
+            x0, gy, cw_, ch_ = self.pile_geom(tool)
+            n = min(n_all, 45)
+            base = 1
+            while base * (base + 1) // 2 < n:
+                base += 1
+            placed, r = 0, 0
+            top = gy
+            while placed < n:
+                w = max(1, base - r)
+                cnt = min(w, n - placed)
+                for i in range(cnt):
+                    x = x0 + (r * 0.5 + i) * (cw_ - 1)
+                    y = gy - (r + 1) * ch_
+                    top = min(top, y)
+                    c.create_rectangle(x, y, x + cw_, y + ch_, fill=rim, width=0, tags="pile")
+                    c.create_rectangle(x + 1, y, x + cw_ - 1, y + ch_ - 1, fill=face, width=0, tags="pile")
+                    c.create_rectangle(x + 2, y, x + 2 + max(1, cw_ // 3), y + 1, fill=shine, width=0, tags="pile")
+                placed += cnt
+                r += 1
+            c.create_text(x0 + base * (cw_ - 1) / 2.0, top - 1, text="x%d" % n_all, anchor="s", fill=face,
+                          font=self.f_tiny, tags="pile")
+        self.stack()
+
+    def coin_drop(self, tool, n):
+        """Moeda nova cai do alto e entra na pilha (e um aviso rapido)."""
+        try:
+            if not self.root.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        visible = (tool == "claude" and not self.limit_claude) or (tool == "codex" and self.bd_visible() and not self.limit_codex)
+        if visible:
+            x0, gy, cw_, ch_ = self.pile_geom(tool)
+            _, _, rim, face, shine = coins.tier_of(coins.wallet(self.cfg, tool)["coins"])
+            u = max(2, cw_ // 3)
+            for k in range(min(n, 3)):
+                pr = Prop.grid(self, [".RRR.", "RFFFR", "RFFFR", ".RRR."], {"R": rim, "F": face}, u)
+                self.parts_add(pr, x0 + 2 * cw_, self.sy_ - 4 * u, 0, self.sch * 0.55, self.sch * 0.9, 0.55, delay=k * 0.3)
+        self.root.after(700 + 300 * min(n, 3), self.draw_pile)
+        if tool == "claude":
+            self.quip = "+%d token-coin!" % n
+            self.draw_bubble()
+            self.root.after(3500, lambda: (setattr(self, "quip", ""), self.draw_bubble()))
+
+    def draw_shop_btn(self):
+        """Botaozinho da loja (bolsa de moedas) no canto da cena."""
+        c = self.c
+        c.delete("shopbtn")
+        self.shop_rect = None
+        if (self.mode == "card" and self.cfg["compact"]) or self.sch < 20:
+            return
+        u = 2 if self.sch >= 70 else 1
+        bag = ["..KKK..", ".KYYYK.", "KYYYYYK", "KYYGYYK", "KYYYYYK", ".KKKKK."]
+        pal = {"K": "#5a3a1a", "Y": "#d9a441", "G": "#fff0a0"}
+        x0, y0 = self.sx + 4, self.sy_ + 4
+        for j, row in enumerate(bag):
+            for i, ch in enumerate(row):
+                if ch != ".":
+                    c.create_rectangle(x0 + i * u, y0 + j * u, x0 + (i + 1) * u, y0 + (j + 1) * u, fill=pal[ch], width=0,
+                                       tags="shopbtn")
+        self.shop_rect = (x0 - 2, y0 - 2, x0 + 7 * u + 2, y0 + 6 * u + 2)
+
+    def draw_extras(self):
+        self.draw_pile()
+        self.draw_shop_btn()
+
+    def _worn_draw(self, rects, tags):
+        c = self.c
+        left, top, right, bottom = self.sx, self.sy_, self.sx + self.scw, self.sy_ + self.sch
+        for (x, y, w, h, col) in rects:
+            x0, y0, x1, y1 = max(x, left), max(y, top), min(x + w, right), min(y + h, bottom)
+            if x1 - x0 >= 0.5 and y1 - y0 >= 0.5:
+                c.create_rectangle(round(x0), round(y0), max(round(x0) + 1, round(x1)), max(round(y0) + 1, round(y1)),
+                                   fill=col, width=0, tags=tags)
+
+    def draw_worn_claude(self, spr, s, ox, oy, flip):
+        """Itens da loja vestidos pelo Claude (por cima do sprite, sem mudar a cor dele)."""
+        items = coins.worn_items(self.cfg, "claude")
+        if not items:
+            return
+        X = lambda v: ox + ((spr.vw - (v - spr.vx)) if flip else (v - spr.vx)) * s
+        Y = lambda v: oy + (v - spr.vy) * s
+        for it in items:
+            self._worn_draw(coins.item_rects(it, X(97.5), Y(it["y"]), s, flip=flip), ("char", "wornc"))
+
+    def draw_worn_buddy(self):
+        items = coins.worn_items(self.cfg, "codex")
+        self.c.delete("bdworn")
+        if not items or not getattr(self, "bd_geo", None):
+            return
+        bx, top, sc, spr = self.bd_geo
+        X = lambda v: bx + (spr.vw - (v - spr.vx)) * sc
+        Y = lambda v: top + (v - spr.vy) * sc
+        for it in items:
+            self._worn_draw(coins.item_rects(it, X(97.5), Y(it["y"]), sc, flip=True), ("buddy", "bdworn"))
+
+    def wallet_changed(self):
+        """Depois de comprar/vestir: redesenha a pilha e os itens nos mascotes."""
+        self.draw_pile()
+        if self.cur_name:
+            self.show(self.cur_name, self.flip)
+        if self.bd_visible():
+            self.bd_show(self.bd_name or "idle")
 
     @staticmethod
     def _full(pct):
@@ -3530,6 +3687,7 @@ class Pet:
         self.draw_card()
         self.draw_bubble()
         self.buddy_sync()
+        self.draw_extras()
 
     def toggle_codex(self):
         self.cfg["codex"] = self.cx_var.get()
@@ -3592,6 +3750,7 @@ class Pet:
             except tk.TclError:
                 pass
             self.bd_job = None
+        self.c.delete("bdworn")
         if self.bd_ms:
             self.bd_ms.stop()
             self.bd_ms = None
@@ -3608,6 +3767,7 @@ class Pet:
         self.bd_geo = (x, top, w / spr.vw, spr)
         self.bd_ms = MiniSprite(self, spr, "bdsp")
         self.bd_ms.build(x, top, w, layer="buddy", flip=True)  # olha para o Claude (a esquerda)
+        self.draw_worn_buddy()
         if self.limit_codex:
             self.c.move("buddy", -5000, 0)
         self.stack()
@@ -3853,6 +4013,11 @@ class Pet:
             pass
         except Exception:  # noqa: BLE001
             log_error("tick_cx")
+        if self.cx_t % 20 == 0:
+            try:
+                self.wallet_update()
+            except Exception:  # noqa: BLE001
+                log_error("wallet")
         self.root.after(450, self.tick_cx)
 
     def poll(self):
