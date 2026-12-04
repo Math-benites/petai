@@ -171,29 +171,86 @@ COIN = [".KKKK.", "KYYYYK", "KYGGYK", "KYGYYK", "KYYYYK", ".KKKK."]
 LIGHTER = {"#d9a441": "#f2c230", "#3d6b47": "#4f8a5b", "#254a30": "#2f6040", "#3b2c1c": "#4d3a25", "#241c15": "#33281d"}
 
 
+def _work_area(px, py):
+    """Area util do monitor onde o ponto esta (multi-monitor); cai para a tela primaria."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class MI(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("rc", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+        u = ctypes.windll.user32
+        u.MonitorFromPoint.restype = ctypes.c_void_p
+        hm = u.MonitorFromPoint(wintypes.POINT(int(px), int(py)), 2)  # MONITOR_DEFAULTTONEAREST
+        mi = MI()
+        mi.cb = ctypes.sizeof(MI)
+        if u.GetMonitorInfoW(ctypes.c_void_p(hm), ctypes.byref(mi)):
+            w = mi.work
+            return w.left, w.top, w.right, w.bottom
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _place(r):
+    """Posicao da loja colada no pet: abaixo dele (ou acima se nao couber), no mesmo monitor."""
+    px, py, pw, ph = r.winfo_x(), r.winfo_y(), r.winfo_width(), r.winfo_height()
+    L, T, R, B = _work_area(px + pw // 2, py + ph // 2) or (0, 0, r.winfo_screenwidth(), r.winfo_screenheight())
+    x = max(L, min(px, R - PW))
+    if py + ph + 6 + PH <= B:
+        y = py + ph + 6
+    elif py - 6 - PH >= T:
+        y = py - 6 - PH
+    else:  # sem espaco em cima/embaixo: ao lado
+        y = max(T, min(py, B - PH))
+        x = px + pw + 6 if px + pw + 6 + PW <= R else max(L, px - 6 - PW)
+    return x, y
+
+
 class Shop:
     """Painel da loja sobre o canvas do pet. Abre/fecha no lugar (a janela cresce so o necessario)."""
 
     def __init__(self, app):
-        self.app, self.hits, self.hov, self.burst, self.job = app, [], None, {}, None
+        import tkinter as tk
+        self.app, self.hits, self.hov, self.card, self.burst, self.job = app, [], None, None, {}, None
         self.tool = "claude" if app.claude_on or not app.codex_on else "codex"
         self.t0 = time.time()
         r = app.root
         r.update_idletasks()
-        self.saved = (r.winfo_width(), r.winfo_height(), r.winfo_x(), r.winfo_y())
-        w, h, x, y = self.saved
-        nw, nh = max(w, PW), max(h, PH)
-        x = max(0, min(x, r.winfo_screenwidth() - nw))
-        y = max(0, min(y, r.winfo_screenheight() - nh - 40))
-        app.c.configure(width=nw, height=nh)
-        r.geometry("%dx%d+%d+%d" % (nw, nh, x, y))
+        x, y = _place(r)
+        win = self.win = tk.Toplevel(r)
+        win.overrideredirect(True)  # flutuante: sem moldura e sem botao na barra de tarefas
+        win.attributes("-topmost", True)
+        win.geometry("%dx%d+%d+%d" % (PW, PH, x, y))
+        win.configure(bg=DARK)
+        self.cv = tk.Canvas(win, width=PW, height=PH, bg=DARK, highlightthickness=0, bd=0)
+        self.cv.pack()
+        self.cv.bind("<Motion>", lambda e: self.hover(e.x, e.y))
+        self.cv.bind("<ButtonPress-1>", self.press)
+        self.cv.bind("<B1-Motion>", self.drag)
+        self.cv.bind("<ButtonRelease-1>", lambda e: self.click(e.x, e.y) if not self.moved else None)
+        win.bind("<Escape>", lambda e: self.close())
+        self.moved, self.d0 = False, (0, 0)
+        win.focus_set()
         self.tick()
+
+    def press(self, e):
+        self.moved = False
+        self.d0 = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y(), e.x, e.y)
+
+    def drag(self, e):
+        if self._hit(self.d0[2], self.d0[3]) is not None:
+            return
+        if abs(e.x - self.d0[2]) + abs(e.y - self.d0[3]) > 4:
+            self.moved = True
+        if self.moved:
+            self.win.geometry("+%d+%d" % (e.x_root - self.d0[0], e.y_root - self.d0[1]))
 
     # -- ciclo
     def tick(self):
         try:
             self.draw()
-            self.job = self.app.root.after(90, self.tick)
+            self.job = self.app.root.after(60, self.tick)
         except Exception:  # noqa: BLE001
             self.job = None
 
@@ -207,12 +264,7 @@ class Shop:
             self.job = None
         app.shop = None
         try:
-            app.c.delete("shop")
-            app.c.configure(cursor="")
-            if restore:
-                w, h, x, y = self.saved
-                app.c.configure(width=w, height=h)
-                app.root.geometry("%dx%d+%d+%d" % (w, h, x, y))
+            self.win.destroy()
         except Exception:  # noqa: BLE001
             pass
 
@@ -223,7 +275,7 @@ class Shop:
             kw["outline"] = outline
         if stipple:
             kw["stipple"] = stipple
-        self.app.c.create_rectangle(x0, y0, x1, y1, **kw)
+        self.cv.create_rectangle(x0, y0, x1, y1, **kw)
 
     def _coin(self, x, y, dim=False):
         pal = {"K": "#4a3a28", "Y": "#7a6a55", "G": "#8a7a65"} if dim else {"K": "#5a3a1a", "Y": "#f2c230", "G": "#fff0a0"}
@@ -244,19 +296,19 @@ class Shop:
         if price is not None:
             tw = 9 + 7 * len(str(price))
             self._coin(cx - tw / 2.0, cy - 3, dim)
-            app.c.create_text(cx - tw / 2.0 + 10, cy, text=str(price), anchor="w", fill=fg, font=app.f_mono_s, tags="shop")
+            self.cv.create_text(cx - tw / 2.0 + 10, cy, text=str(price), anchor="w", fill=fg, font=app.f_mono_s, tags="shop")
         else:
-            app.c.create_text(cx, cy, text=label, fill=fg, font=app.f_mono_s, tags="shop")
+            self.cv.create_text(cx, cy, text=label, fill=fg, font=app.f_mono_s, tags="shop")
         self.hits.append((x0, y0, x1, y1, key))
 
     def draw(self):
-        app, c = self.app, self.app.c
+        app, c = self.app, self.cv
         from i18n import t as tr
         c.delete("shop")
         self.hits = []
         t = time.time() - self.t0
         w = wallet(app.cfg, self.tool)
-        self._r(0, 0, PW, PH, DARK, GOLD)
+        self._r(0, 0, PW - 1, PH - 1, DARK, GOLD)
         self._r(1, 1, PW - 1, 32, "#2a2119")
         # abas
         for i, (tool, label, dot) in enumerate((("claude", "Claude", "#e07a5f"), ("codex", "Codex", "#4aa3ff"))):
@@ -280,11 +332,19 @@ class Shop:
             edge = "#4cd37a" if worn else (GOLD if can else ("#8a6a3a" if owned else "#3a2d20"))
             self._r(x, y, x + cw, y + ch, "#2a2119", edge)
             self._r(x + 4, y + 4, x + cw - 4, y + 42, "#5f574b")
-            bob = int(round(math.sin(t * 3.0 + n) * 1.5)) if (owned or can) else 0
-            ay = (y + 38 if it["slot"] == "head" else y + 14) + bob
+            amp = 2.0 if (owned or can) else 1.0
+            bob = math.sin(t * 3.0 + n) * amp
+            if self.card == n:  # mouse em cima: o item pula
+                bob = -abs(math.sin(t * 7.0)) * 5
+            ay = (y + 38 if it["slot"] == "head" else y + 14) + int(round(bob))
             for (rx, ry, rw, rh, col) in item_rects(it, x + cw / 2.0, ay, 0.29):
                 self._r(rx, ry, rx + rw, ry + rh, col, stipple="" if (owned or can) else "gray50")
-            if can:  # brilhinhos: da pra comprar
+            if worn:  # brilho que passa pelo item vestido
+                ph = (t * 0.8 + n * 0.21) % 1.6
+                if ph < 1.0:
+                    gx = x + 6 + ph * (cw - 12)
+                    self._r(gx, y + 6, gx + 3, y + 40, "#ffffff", stipple="gray25")
+            if can or self.card == n:  # brilhinhos
                 for k in range(3):
                     ph = (t * 1.3 + n * 0.37 + k * 0.33) % 1.0
                     if ph < 0.45:
@@ -314,7 +374,6 @@ class Shop:
                 self._btn(*b, GOLD, ("buy", it["id"]), price=it["price"])
             else:
                 self._btn(*b, "#2f261c", ("buy", it["id"]), price=it["price"], fg="#7a6a55", dim=True)
-        c.tag_raise("shop")
 
     # -- mouse
     def _hit(self, x, y):
@@ -325,7 +384,12 @@ class Shop:
 
     def hover(self, x, y):
         self.hov = self._hit(x, y)
-        self.app.c.configure(cursor="hand2" if self.hov else "")
+        self.card = None
+        for n in range(len(ITEMS)):
+            x0, y0 = 8 + (n % 3) * 100, 38 + (n // 3) * 82
+            if x0 <= x <= x0 + 94 and y0 <= y <= y0 + 76:
+                self.card = n
+        self.cv.configure(cursor="hand2" if (self.hov or self.card is not None) else "")
 
     def click(self, x, y):
         """True se o clique caiu no painel (consumido)."""

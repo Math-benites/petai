@@ -1468,8 +1468,6 @@ class Pet:
         return ("w" if x >= self.win_w - GRIP else "") + ("h" if y >= self.height - GRIP else "")
 
     def on_motion(self, e):
-        if self.shop:
-            return self.shop.hover(e.x, e.y)
         z = self.grip_zone(e.x, e.y)
         self.c.configure(cursor={"w": "sb_h_double_arrow", "h": "sb_v_double_arrow", "wh": "size_nw_se"}.get(z, ""))
 
@@ -1571,12 +1569,10 @@ class Pet:
         if self.moved:
             self.save()
             return
-        if self.shop and self.shop.click(e.x, e.y):
-            return
         # botao de minimizar (canto superior direito)
         if (self.mode == "bar" and e.x >= self.win_w - 24 and e.y <= self.bar_hh()) or (self.mode != "bar" and e.x >= self.card_w - 24 and e.y <= 24):
             return self.hide_to_tray()
-        if not self.shop and self.shop_rect and self.shop_rect[0] <= e.x <= self.shop_rect[2] and self.shop_rect[1] <= e.y <= self.shop_rect[3]:
+        if self.shop_rect and self.shop_rect[0] <= e.x <= self.shop_rect[2] and self.shop_rect[1] <= e.y <= self.shop_rect[3]:
             return coins.open_shop(self)
         # clique simples
         if self.in_char(e.x, e.y):
@@ -3750,8 +3746,6 @@ class Pet:
 
     def relayout(self):
         """Recalcula altura (linha do Codex entra/sai) e redesenha."""
-        if self.shop:
-            self.shop.close(restore=False)
         self.joke_abort()
         self.parts_clear()
         for hid in list(self.helpers):  # ajudantes sao recriados no novo layout
