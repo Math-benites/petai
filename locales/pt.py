@@ -27,7 +27,7 @@ S = {
     "env.sea_yes": "Perto do mar",
     "env.sea_no": "Sem mar",
     "m.check_update": "Verificar atualizações agora", "m.rollback": "Reverter última atualização", "m.version": "PETAI v%s",
-    "m.pill": "Mini pílula (só 5h / W + mascote)", "pill.size": "Tamanho da pílula", "pill.xs": "Mínimo", "pill.s": "Pequeno", "pill.m": "Médio", "pill.back": "Voltar para a barra", "m.quit": "Sair",
+    "m.pill": "Mini pill", "pill.size": "Tamanho da pílula", "pill.xs": "Mínimo", "pill.s": "Pequeno", "pill.m": "Médio", "pill.back": "Voltar para a barra", "m.quit": "Sair",
     "m.minimize": "Minimizar para a bandeja", "m.language": "Idioma",
     "wx.live": "Ao vivo (local)", "wx.clear": "Limpo", "wx.partly": "Parcialmente nublado", "wx.cloudy": "Nublado",
     "wx.fog": "Neblina", "wx.rain": "Chuva", "wx.snow": "Neve", "wx.storm": "Tempestade",

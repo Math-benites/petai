@@ -1058,6 +1058,8 @@ class Pet:
         self.load_cached_usage()
 
         self.menu = tk.Menu(r, tearoff=0)
+        self.menu.add_command(label=tr("m.pill"), command=self.pill_on)
+        self.menu.add_separator()
         self.menu.add_command(label=tr("m.mode"), command=self.toggle_mode)
         self.menu.add_command(label=tr("m.panel"), command=self.toggle_expand)
         self.menu.add_command(label=tr("m.reset_size"), command=self.reset_bar_width)
@@ -1105,7 +1107,6 @@ class Pet:
         for code, name in i18n.LANGS:
             lm.add_command(label=("\u2713 " if code == i18n.lang() else "    ") + name, command=lambda c=code: self.set_language(c))
         self.menu.add_cascade(label=tr("m.language"), menu=lm)
-        self.menu.add_command(label=tr("m.pill"), command=self.pill_on)
         self.menu.add_command(label=tr("m.minimize"), command=self.hide_to_tray)
 
         c = self.c
