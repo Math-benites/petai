@@ -182,14 +182,22 @@ class MiniPill:
         try:
             import ctypes
             u = ctypes.windll.user32
+            from ctypes import wintypes as W
+            u.GetForegroundWindow.restype = W.HWND
+            u.GetParent.restype = W.HWND
+            u.GetParent.argtypes = [W.HWND]
+            u.SetWindowPos.argtypes = [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
             fg = u.GetForegroundWindow()
             buf = ctypes.create_unicode_buffer(64)
             u.GetClassNameW(fg, buf, 64)
             if buf.value in ("Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "#32768"):
-                return
+                cloaked = ctypes.c_int(0)  # o Iniciar fechado continua 'em primeiro plano', mas oculto (cloaked)
+                ctypes.windll.dwmapi.DwmGetWindowAttribute(fg, 14, ctypes.byref(cloaked), 4)
+                if not cloaked.value and u.IsWindowVisible(fg):
+                    return
             hwnd = u.GetParent(self.win.winfo_id()) or self.win.winfo_id()
-            # HWND_TOPMOST, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-            u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)
+            # HWND_TOPMOST (-1 como HWND de 64 bits), SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            u.SetWindowPos(hwnd, W.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)
         except Exception:  # noqa: BLE001
             pass
 
