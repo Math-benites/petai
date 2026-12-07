@@ -1,11 +1,9 @@
 """PETAI: mini pilula. Janelinha minuscula, sempre no topo, com o mascote animado e "5h: 37% | W: 63%".
 Pensada para ficar em cima da barra de titulo/sistema, camuflada. Usa os mesmos SVGs animados do app.
-Arraste para mover; botao direito: tamanho, voltar para a barra, sair; duplo clique volta para a barra."""
+Arraste para mover; botao direito: tamanho, tempo de reset e demais opcoes do app."""
 from datetime import datetime, timezone
 import tkinter as tk
 import tkinter.font as tkfont
-
-import claudebar as cb
 
 KEY = "#010203"          # cor "transparente" do Windows (cantos da pilula)
 BG, FG, MUTED = "#1f1b17", "#d9d2c9", "#8d847a"
@@ -24,8 +22,9 @@ class _Scene:
 
 
 class MiniPill:
-    def __init__(self, app, MiniSprite, tr=lambda k, *a: k):
-        self.app, self.MiniSprite, self.tr = app, MiniSprite, tr
+    def __init__(self, app, MiniSprite, tr, src):
+        self.app, self.MiniSprite, self.tr, self.src = app, MiniSprite, tr, src
+        self.pre = src.prefix
         self.size = app.cfg.get("pill_size", "s")
         if self.size not in SIZES:
             self.size = "s"
@@ -51,50 +50,47 @@ class MiniPill:
         self.menu.add_cascade(label=tr("pill.size"), menu=sm)
         self.reset_var = tk.BooleanVar(value=bool(app.cfg.get("pill_reset", True)))
         self.menu.add_checkbutton(label=tr("pill.reset"), variable=self.reset_var, command=self.toggle_reset)
-        self.menu.add_command(label=tr("pill.back"), command=app.pill_off)
-        self.menu.add_command(label=tr("m.quit"), command=app.quit)
+        app.extend_menu(self.menu)
         c = self.c
         c.bind("<ButtonPress-1>", self.on_down)
         c.bind("<B1-Motion>", self.on_move)
         c.bind("<ButtonRelease-1>", self.on_up)
-        c.bind("<Double-Button-1>", lambda e: app.pill_off())
         c.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self.place_initial()
         self.refresh(force=True)
         self.tick()
+        self.win.after(150, self.reposition)  # a 1a janela do Tk ignora o geometry dado antes de ser mostrada
 
     # ---- geometria ----
     def place_initial(self):
         a = self.app
-        x, y = a.cfg.get("pill_x"), a.cfg.get("pill_y")
+        x, y = a.cfg.get(self.pre + "x"), a.cfg.get(self.pre + "y")
         self.win.update_idletasks()
         w = self.win.winfo_reqwidth()
-        if x is None or not (a.vx - 40 <= x < a.vx + a.vw - 20 and a.vy - 10 <= y < a.vy + a.vh - 10):
-            x, y = a.vx + (a.vw - w) // 2, a.vy + 2
+        if x is None or y is None or not (a.vx - 40 <= x < a.vx + a.vw - 20 and a.vy - 10 <= y < a.vy + a.vh - 10):
+            x, y = (a.sw - w) // 2, 2          # monitor principal, centrado no topo
+            if self.src.key == "codex":        # Codex: logo abaixo da pilula do Claude
+                y += 58
+        self.xy = (x, y)
         self.win.geometry("+%d+%d" % (x, y))
+
+    def reposition(self):
+        try:
+            self.win.geometry("+%d+%d" % self.xy)
+        except tk.TclError:
+            pass
 
     def toggle_reset(self):
         self.app.cfg["pill_reset"] = bool(self.reset_var.get())
         self.app.save()
-        self.refresh(force=True)
+        self.app.refresh_pills()
 
     def set_size(self, key):
-        self.size = key
         self.app.cfg["pill_size"] = key
         self.app.save()
-        self.refresh(force=True)
+        self.app.refresh_pills()
 
     # ---- conteudo ----
-    def reset_at(self, key):
-        """Horario de reset (datetime UTC) da janela 'five_hour' ou 'seven_day'; None se desconhecido/expirado."""
-        a = self.app
-        now = datetime.now(timezone.utc)
-        w = cb.window_of(a.data, key) if a.data else None
-        r = w[1] if w else None
-        if r is None and key == "five_hour" and a.local and a.local.get("active"):
-            r = a.local.get("reset")
-        return r if r is not None and r > now else None
-
     @staticmethod
     def left(r):
         s = int((r - datetime.now(timezone.utc)).total_seconds())
@@ -106,24 +102,24 @@ class MiniPill:
         Modo reset (padrao): tempo que falta para o reset da sessao (ex.: 2h 14m) e da semana (ex.: 4d 5h)."""
         reset_mode = self.app.cfg.get("pill_reset", True)
         out = []
-        for name, pct, _reset, real in self.app.usage_segments():
+        for name, pct, reset, real in self.src.segs():
             col = CRIT if pct > 80 else WARN if pct > 60 else OK
             mark = "" if real else "~"
             if reset_mode:
-                r = self.reset_at("five_hour" if name == "5h" else "seven_day")
-                if r is None:
-                    lab = "--"
-                else:
-                    lab = self.left(r)  # tempo que falta para o reset (sessao e semana)
+                lab = self.left(reset) if reset and reset > datetime.now(timezone.utc) else "--"
                 out.append(("%s · %d%%%s" % (lab, round(pct), mark), col))
             else:
                 out.append(("%s: %d%%%s" % ("W" if name == "7d" else name, round(pct), mark), col))
         return out or [("-", MUTED)]
 
     def sprite_name(self):
-        return self.app.cur_name or "idle"
+        return self.src.sprite_name() or "idle"
 
     def refresh(self, force=False):
+        k = self.app.cfg.get("pill_size", "s")
+        self.size = k if k in SIZES else "s"
+        self.size_var.set(self.size)
+        self.reset_var.set(bool(self.app.cfg.get("pill_reset", True)))
         parts, name = self.parts(), self.sprite_name()
         text = repr(parts)
         if not force and text == self.text and name == self.cur:
@@ -160,7 +156,7 @@ class MiniPill:
         c.create_oval(L, T, L + Ht, T + Ht, fill=BG, outline="")
         c.create_oval(W - Ht, T, W, T + Ht, fill=BG, outline="")
         c.create_rectangle(L + r, T, W - r, T + Ht, fill=BG, outline="")
-        spr = self.app.sprite(name)
+        spr = self.src.sprite(name)
         scene = _Scene(c, self.win, 0, 0, W, TH)            # o mascote pode sair da pilula (bracos, notebook, Zzz)
         ms = self.MiniSprite(scene, spr, "pillpet")
         ms.build(L + padx - (CROP_X - spr.vx) * s, T + pady - (CROP_Y - spr.vy) * s, s * spr.vw, layer="pillpet")
@@ -174,7 +170,7 @@ class MiniPill:
             c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
             c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
             x += widths[i]
-        self.win.geometry("%dx%d" % (W, TH))
+        self.win.geometry("%dx%d+%d+%d" % (W, TH, self.xy[0], self.xy[1]))
 
     def keep_on_top(self):
         """A barra de tarefas do Windows tambem e 'sempre no topo': quando ela recebe um clique passa por cima da pill.
@@ -216,12 +212,13 @@ class MiniPill:
 
     def on_move(self, e):
         if self.drag:
-            self.win.geometry("+%d+%d" % (e.x_root - self.drag[0], e.y_root - self.drag[1]))
+            self.xy = (e.x_root - self.drag[0], e.y_root - self.drag[1])
+            self.win.geometry("+%d+%d" % self.xy)
 
     def on_up(self, _e):
         if self.drag:
             self.drag = None
-            self.app.cfg["pill_x"], self.app.cfg["pill_y"] = self.win.winfo_x(), self.win.winfo_y()
+            self.app.cfg[self.pre + "x"], self.app.cfg[self.pre + "y"] = self.win.winfo_x(), self.win.winfo_y()
             self.app.save()
 
     def close(self):

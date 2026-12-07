@@ -1,4 +1,4 @@
-"""Gera o MANIFEST.sha256 (hash de cada arquivo distribuido). Rode antes de publicar uma nova versao:
+﻿"""Gera o MANIFEST.sha256 (hash de cada arquivo distribuido). Rode antes de publicar uma nova versao:
 
     1) edite VERSION (ex.: 1.2.0)
     2) python tools/make_manifest.py
@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import updater  # noqa: E402
 
-SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "scenery.py", "coins.py", "minipill.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+SHIP = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "minipill.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 
 
 def main():

@@ -5,7 +5,7 @@ setup.pyw --uninstall   desinstala (tambem aparece em "Aplicativos instalados")
 
 Instalacao silenciosa (para TI / scripts):
   pythonw setup.pyw --silent [--dir CAMINHO] [--autostart|--no-autostart] [--no-startmenu] [--no-desktop]
-                    [--mode bar|card] [--no-weather] [--widget] [--no-launch]
+                    [--no-launch]
   pythonw setup.pyw --uninstall --silent [--purge]
 
 O que ele faz (tudo no perfil do usuario, nada fora dele):
@@ -36,7 +36,7 @@ try:
 except OSError:
     VERSION = "1.0.0"
 PUBLISHER = "Math-benites"
-FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "scenery.py", "coins.py", "minipill.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "minipill.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 DIRS = ["pet-assets", "locales"]
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\%s" % APP
@@ -202,10 +202,6 @@ def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None, notify=
         if (HERE / d).resolve() != (dest / d).resolve():
             shutil.copytree(HERE / d, dest / d, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
     make_ico(dest / "claudepet.ico")
-    if opts.get("widget") and (HERE / "windows-widget").is_dir():
-        if (HERE / "windows-widget").resolve() != (dest / "windows-widget").resolve():
-            shutil.copytree(HERE / "windows-widget", dest / "windows-widget", dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("__pycache__", "bin", "obj"))
     step(45)
     # configuracao inicial (nao sobrescreve posicao/ajustes de uma instalacao anterior)
     cp = cfg_path()
@@ -215,8 +211,6 @@ def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None, notify=
         cfg = json.loads(cp.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
-    cfg.update({"mode": opts["mode"], "weather": bool(opts["weather"])})
-    cfg.setdefault("fx", True)
     cp.write_text(json.dumps(cfg), encoding="utf-8")
     step(55)
     pw, script, ico = pythonw(), dest / "claudepet.pyw", dest / "claudepet.ico"
@@ -242,17 +236,6 @@ def do_install(opts, log=print, step=lambda *_: None, pump=lambda: None, notify=
     size = sum(p.stat().st_size for p in dest.rglob("*") if p.is_file()) // 1024
     reg_write_uninstall(dest, size)
     log(tr("s.log_reg"))
-    if opts.get("widget"):
-        log(tr("s.log_widget"))
-        if widget_supported() and not devmode_on():
-            log(tr("s.devmode_msg"))
-            if notify:
-                notify(tr("s.devmode_msg"))  # avisa antes de abrir as Configuracoes
-        if widget_supported() and run_widget_script(dest, [] if not opts.get("silent") else ["-NoWait"], log, pump):
-            opts["widget_ok"] = True
-            log(tr("s.log_widget_ok"))
-        else:
-            log(tr("s.log_widget_fail"))  # nao e fatal: o resto ja esta instalado
     step(100)
     return dest
 
@@ -262,8 +245,7 @@ def do_uninstall(purge=False, log=print):
     log(tr("s.log_un_closing", NAME))
     stop_running()
     reg_set_run(False, dest)
-    if (dest / "windows-widget" / "Install.ps1").exists():
-        run_widget_script(dest, ["-Uninstall"], log)
+    remove_old_widget()
     reg_remove_uninstall()
     shutil.rmtree(start_menu_dir(), ignore_errors=True)
     shutil.rmtree(start_menu_dir().parent / APP, ignore_errors=True)  # pasta antiga do Menu Iniciar
@@ -282,48 +264,14 @@ def do_uninstall(purge=False, log=print):
     log(tr("s.log_un"))
 
 
-def widget_supported():
-    """Widget da tela de bloqueio: so Windows 11 (build 22000+) x64/arm64."""
+def remove_old_widget():
+    """Versoes antigas instalavam um widget da tela de bloqueio (pacote PETAI.WindowsWidget): remove se existir."""
     try:
-        return sys.getwindowsversion().build >= 22000
-    except AttributeError:
-        return False
-
-
-def devmode_on():
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock") as k:
-            return winreg.QueryValueEx(k, "AllowDevelopmentWithoutDevLicense")[0] == 1
-    except OSError:
-        return False
-
-
-def run_widget_script(dest, args, log=print, pump=lambda: None):
-    """Roda windows-widget/Install.ps1 (baixa .NET/Pillow se faltarem) mostrando a saida no log. True se deu certo."""
-    import queue
-    import threading
-    script = Path(dest) / "windows-widget" / "Install.ps1"
-    if not script.exists():
-        return False
-    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)] + list(args)
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NO_WINDOW,
-                                text=True, encoding="utf-8", errors="replace")
-    except OSError as ex:
-        log(str(ex))
-        return False
-    q = queue.Queue()
-    threading.Thread(target=lambda: [q.put(ln.rstrip()) for ln in proc.stdout] and q.put(None), daemon=True).start()
-    while proc.poll() is None or not q.empty():
-        pump()
-        try:
-            ln = q.get(timeout=0.05)
-        except queue.Empty:
-            continue
-        if ln:
-            log(ln[:110])
-    return proc.returncode == 0
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-AppxPackage -Name PETAI.WindowsWidget | Remove-AppxPackage"],
+                       creationflags=NO_WINDOW, timeout=60, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def launch(dest):
@@ -348,13 +296,9 @@ class Wizard:
         self.v_desktop = tk.BooleanVar(value=True)
         self.v_auto = tk.BooleanVar(value=True)
         self.v_launch = tk.BooleanVar(value=True)
-        self.v_weather = tk.BooleanVar(value=True)
-        self.v_widget = tk.BooleanVar(value=widget_supported() and (HERE / "windows-widget").is_dir())
-        self.v_mode = tk.StringVar(value="bar")
         self.v_purge = tk.BooleanVar(value=False)
         self.page = 0
         self.done_dir = None
-        self.widget_ok = False
 
         side = tk.Canvas(r, width=170, height=360, bg=DARK, highlightthickness=0)
         side.place(x=0, y=0)
@@ -404,35 +348,22 @@ class Wizard:
             ttk.Entry(f, textvariable=self.dir).pack(side="left", fill="x", expand=True)
             ttk.Button(f, text=tr("s.browse"), command=self.browse).pack(side="left", padx=(6, 0))
             for text, var in ((tr("s.opt_start"), self.v_start), (tr("s.opt_desktop"), self.v_desktop),
-                              (tr("s.opt_auto"), self.v_auto), (tr("s.opt_weather"), self.v_weather)):
+                              (tr("s.opt_auto"), self.v_auto)):
                 ttk.Checkbutton(self.body, text=text, variable=var).pack(anchor="w", pady=2)
-            if widget_supported() and (HERE / "windows-widget").is_dir():
-                ttk.Checkbutton(self.body, text=tr("s.opt_widget"), variable=self.v_widget).pack(anchor="w", pady=2)
-            tk.Label(self.body, text=tr("s.look"), bg="white", font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
-            fm = tk.Frame(self.body, bg="white")
-            fm.pack(anchor="w")
-            ttk.Radiobutton(fm, text=tr("s.look_bar"), variable=self.v_mode, value="bar").pack(side="left")
-            ttk.Radiobutton(fm, text=tr("s.look_card"), variable=self.v_mode, value="card").pack(side="left", padx=12)
         elif self.page == 2:
             self.label(tr("s.ready"), 13, True, (6, 8))
             yn = lambda v: tr("s.yes") if v.get() else tr("s.no")  # noqa: E731
             lines = [tr("s.sum_dir", self.dir.get()),
                      tr("s.sum_shortcuts", a=yn(self.v_start), b=yn(self.v_desktop)),
-                     tr("s.sum_auto", yn(self.v_auto)),
-                     tr("s.sum_widget", yn(self.v_widget)),
-                     tr("s.sum_weather", a=yn(self.v_weather), b=tr("s.bar") if self.v_mode.get() == "bar" else tr("s.card"))]
+                     tr("s.sum_auto", yn(self.v_auto))]
             for ln in lines:
                 self.label(ln, pad=(0, 3))
-            if self.v_widget.get():
-                self.label(tr("s.widget_note"), color="#a05a00", pad=(8, 0))
             self.label(tr("s.close_note", NAME), color="#555", pad=(10, 0))
             self.btn_next.configure(text=tr("s.install"))
         elif self.page == 3:
             self.label(tr("s.done"), 13, True, (6, 8))
             self.label(tr("s.done_body", app=NAME, dir=self.done_dir), pad=(0, 8))
             self.label(tr("s.done_tip"), color="#555")
-            if self.widget_ok:
-                self.label(tr("s.done_widget"), color="#a05a00", pad=(8, 0))
             ttk.Checkbutton(self.body, text=tr("s.launch_now", NAME), variable=self.v_launch).pack(anchor="w", pady=10)
             self.btn_next.configure(text=tr("s.finish"))
             self.btn_cancel.state(["disabled"])
@@ -501,12 +432,10 @@ class Wizard:
             log.see("end")
             self.root.update()
 
-        opts = dict(dir=self.dir.get(), startmenu=self.v_start.get(), desktop=self.v_desktop.get(), autostart=self.v_auto.get(),
-                    weather=self.v_weather.get(), mode=self.v_mode.get(), widget=self.v_widget.get())
+        opts = dict(dir=self.dir.get(), startmenu=self.v_start.get(), desktop=self.v_desktop.get(), autostart=self.v_auto.get())
         try:
             self.done_dir = do_install(opts, lg, step, self.root.update,
                                        lambda m: messagebox.showinfo(NAME, m, parent=self.root))
-            self.widget_ok = bool(opts.get("widget_ok"))
         except Exception as ex:  # noqa: BLE001
             messagebox.showerror(NAME, tr("s.err_install", ex))
             self.btn_cancel.state(["!disabled"])
@@ -529,9 +458,6 @@ def main():
     ap.add_argument("--no-startmenu", dest="startmenu", action="store_false", default=True)
     ap.add_argument("--desktop", dest="desktop", action="store_true", default=True, help=argparse.SUPPRESS)  # compat: agora e o padrao
     ap.add_argument("--no-desktop", dest="desktop", action="store_false")
-    ap.add_argument("--mode", choices=["bar", "card"], default="bar")
-    ap.add_argument("--no-weather", dest="weather", action="store_false", default=True)
-    ap.add_argument("--widget", dest="widget", action="store_true", default=False)
     ap.add_argument("--no-launch", dest="launch", action="store_false", default=True)
     ap.add_argument("--purge", action="store_true")
     a = ap.parse_args()
