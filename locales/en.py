@@ -32,7 +32,7 @@ S = {
     "env.sea_yes": "Near the sea",
     "env.sea_no": "Inland",
     "m.check_update": "Check for updates now", "m.rollback": "Revert last update", "m.version": "PETAI v%s",
-    "m.pill": "Mini pill", "pill.size": "Pill size", "pill.xs": "Tiny", "pill.s": "Small", "pill.m": "Medium", "pill.back": "Back to the bar", "m.quit": "Quit",
+    "m.pill": "Mini pill", "pill.size": "Pill size", "pill.xs": "Tiny", "pill.s": "Small", "pill.m": "Medium", "pill.reset": "Show reset times (session hour, week time left)", "pill.back": "Back to the bar", "m.quit": "Quit",
     "m.minimize": "Minimize to tray", "m.language": "Language",
     # --- weather preview choices ---
     "wx.live": "Live (local)", "wx.clear": "Clear", "wx.partly": "Partly cloudy", "wx.cloudy": "Cloudy",
