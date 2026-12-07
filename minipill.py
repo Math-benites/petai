@@ -176,9 +176,28 @@ class MiniPill:
             x += widths[i]
         self.win.geometry("%dx%d" % (W, TH))
 
+    def keep_on_top(self):
+        """A barra de tarefas do Windows tambem e 'sempre no topo': quando ela recebe um clique passa por cima da pill.
+        Reafirma o topo a cada tick (sem roubar o foco). Nao briga com o menu Iniciar/busca/flyouts abertos."""
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            fg = u.GetForegroundWindow()
+            buf = ctypes.create_unicode_buffer(64)
+            u.GetClassNameW(fg, buf, 64)
+            if buf.value in ("Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "#32768"):
+                return
+            hwnd = u.GetParent(self.win.winfo_id()) or self.win.winfo_id()
+            # HWND_TOPMOST, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)
+        except Exception:  # noqa: BLE001
+            pass
+
     def tick(self):
         try:
             self.refresh()
+            if not self.drag:
+                self.keep_on_top()
             self.job = self.win.after(700, self.tick)
         except tk.TclError:
             pass
