@@ -56,6 +56,7 @@ Without installing: **`Abrir.cmd`** (or `pythonw claudepet.pyw`; `pythonw claude
 
 - Drag to move; drag the **right edge** to change the width or the **bottom edge** to change the height (it scales the scene and the mascots, in bar and card mode; the bar goes down to a tiny **mini bar** with just the mascot, the 5h/7d numbers and the time to reset); click the usage to open the panel.
 - Right-click: menu (bar/card, calibrate, joke, show Codex, language, updates, always on top).
+- **Mini pill:** right-click the mascot > **Mini pill** swaps the bar for a tiny always-on-top pill with the animated mascot and `5h: 37% | W: 63%`, to tuck over your system bar. Each value has its own dot: green up to 60%, yellow above 60%, red above 80%. Drag to move, right-click for the size (tiny / small / medium) or **Back to the bar**, double-click also goes back.
 - `–` minimizes to the tray; only one instance runs at a time.
 - Settings live in `%APPDATA%\ClaudeBar\`.
 

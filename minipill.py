@@ -74,22 +74,21 @@ class MiniPill:
         self.refresh(force=True)
 
     # ---- conteudo ----
-    def label(self):
-        parts = []
+    def parts(self):
+        """[(texto, cor)] de cada janela: verde ate 60%, amarelo acima de 60%, vermelho acima de 80%."""
+        out = []
         for name, pct, _reset, real in self.app.usage_segments():
             nm = "W" if name == "7d" else name
-            parts.append("%s: %d%%%s" % (nm, round(pct), "" if real else "~"))
-        return " | ".join(parts) or "-"
-
-    def level_color(self):
-        worst = max([p for _, p, _, _ in self.app.usage_segments()] or [0])
-        return CRIT if worst >= 95 else WARN if worst >= 80 else OK
+            col = CRIT if pct > 80 else WARN if pct > 60 else OK
+            out.append(("%s: %d%%%s" % (nm, round(pct), "" if real else "~"), col))
+        return out or [("-", MUTED)]
 
     def sprite_name(self):
         return self.app.cur_name or "idle"
 
     def refresh(self, force=False):
-        text, name = self.label(), self.sprite_name()
+        parts, name = self.parts(), self.sprite_name()
+        text = repr(parts)
         if not force and text == self.text and name == self.cur:
             return
         pts = SIZES[self.size]
@@ -112,8 +111,9 @@ class MiniPill:
         s = H / CROP_H
         pw = round(CROP_W * s)                                # largura do mascote
         dot = max(4, fh // 3)
-        tw = self.font.measure(text)
-        W = padx + pw + 4 + dot + 5 + tw + padx
+        sep = " | "
+        widths = [dot + 5 + self.font.measure(t) for t, _ in parts]
+        W = padx + pw + 4 + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
         Ht = H + 2 * pady
         c.configure(width=W, height=Ht)
         r = Ht // 2
@@ -127,8 +127,13 @@ class MiniPill:
         ms.build(ox0 - (CROP_X - spr.vx) * s, pady - (CROP_Y - spr.vy) * s, s * spr.vw, layer="pillpet")
         self.ms = ms
         x = padx + pw + 4
-        c.create_oval(x, Ht / 2 - dot / 2, x + dot, Ht / 2 + dot / 2, fill=self.level_color(), outline="")
-        c.create_text(x + dot + 5, Ht / 2, text=text, fill=FG, font=self.font, anchor="w")
+        for i, (t, col) in enumerate(parts):
+            if i:
+                c.create_text(x, Ht / 2, text=sep, fill=MUTED, font=self.font, anchor="w")
+                x += self.font.measure(sep)
+            c.create_oval(x, Ht / 2 - dot / 2, x + dot, Ht / 2 + dot / 2, fill=col, outline="")
+            c.create_text(x + dot + 5, Ht / 2, text=t, fill=FG, font=self.font, anchor="w")
+            x += widths[i]
         self.win.geometry("%dx%d" % (W, Ht))
 
     def tick(self):

@@ -56,6 +56,7 @@ Sem instalar: **`Abrir.cmd`** (ou `pythonw claudepet.pyw`; `pythonw claudebar.py
 
 - Arraste para mover; arraste a **borda direita** para mudar a largura ou a **borda inferior** para mudar a altura (isso escala a cena e os mascotes); clique no uso para abrir o painel.
 - Botão direito: menu (barra/cartão, calibrar, piada, mostrar Codex, idioma, atualizações, sempre no topo).
+- **Mini pill:** botão direito no mascote > **Mini pill** troca a barra por uma pílula minúscula, sempre no topo, com o mascote animado e `5h: 37% | W: 63%`, para camuflar em cima da barra do sistema. Cada valor tem a sua bolinha: verde até 60%, amarela acima de 60%, vermelha acima de 80%. Arraste para mover, botão direito muda o tamanho (mínimo / pequeno / médio) ou **Voltar para a barra**, e o duplo clique também volta.
 - `–` minimiza para a bandeja; só uma instância roda por vez.
 - As configurações ficam em `%APPDATA%\ClaudeBar\`.
 
