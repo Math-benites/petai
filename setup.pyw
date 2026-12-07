@@ -36,7 +36,7 @@ try:
 except OSError:
     VERSION = "1.0.0"
 PUBLISHER = "Math-benites"
-FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "scenery.py", "coins.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
+FILES = ["claudepet.pyw", "claudebar.py", "tray.py", "updater.py", "i18n.py", "scenery.py", "coins.py", "minipill.py", "setup.pyw", "README.md", "LICENSE", "VERSION"]
 DIRS = ["pet-assets", "locales"]
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\%s" % APP

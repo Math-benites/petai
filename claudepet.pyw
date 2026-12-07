@@ -28,6 +28,7 @@ import coins  # noqa: E402  (token-coins, pilha de moedas e loja de itens)
 import scenery  # noqa: E402  (ambiente do cenario: rural/cidade/capital, com ou sem mar)
 import i18n  # noqa: E402  (textos traduzidos: ingles por padrao)
 from i18n import t as tr  # noqa: E402
+import minipill  # noqa: E402  (mini pilula: so mascote + 5h/W)
 import tray  # noqa: E402  (icone na bandeja do Windows, so ctypes)
 import updater  # noqa: E402  (atualizacao automatica a partir do repositorio)
 
@@ -1104,6 +1105,7 @@ class Pet:
         for code, name in i18n.LANGS:
             lm.add_command(label=("\u2713 " if code == i18n.lang() else "    ") + name, command=lambda c=code: self.set_language(c))
         self.menu.add_cascade(label=tr("m.language"), menu=lm)
+        self.menu.add_command(label=tr("m.pill"), command=self.pill_on)
         self.menu.add_command(label=tr("m.minimize"), command=self.hide_to_tray)
 
         c = self.c
@@ -1129,6 +1131,9 @@ class Pet:
         self.boot_start()
         self.buddy_sync()
         self.root.after(1200, self.show_update_notice)
+        self.pill = None
+        if self.cfg.get("pill"):
+            self.root.after(900, self.pill_on)
 
     # ---------- util ----------
     def sprite(self, name):
@@ -1351,13 +1356,41 @@ class Pet:
         self.hidden = True
         self.root.withdraw()
 
+    # ---------- mini pilula ----------
+    def pill_on(self):
+        if self.pill:
+            return
+        self.save()
+        self.cfg["pill"] = True
+        self.pill = minipill.MiniPill(self, MiniSprite, tr)
+        self.hidden = True
+        self.root.withdraw()
+        self.save()
+
+    def pill_off(self):
+        if not self.pill:
+            return
+        self.pill.close()
+        self.pill = None
+        self.cfg["pill"] = False
+        self.show_window()
+        self.save()
+
     def show_window(self):
+        if getattr(self, "pill", None):  # reabrir o app com a pilula ativa: so traz a pilula para frente
+            try:
+                self.pill.win.lift()
+            except tk.TclError:
+                pass
+            return
         self.hidden = False
         self.root.deiconify()
         self.root.attributes("-topmost", bool(self.cfg["topmost"]))
         self.root.lift()
 
     def toggle_visibility(self):
+        if getattr(self, "pill", None):
+            return self.pill_off()
         if self.hidden:
             self.show_window()
         else:
