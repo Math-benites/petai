@@ -7,6 +7,7 @@ import tkinter.font as tkfont
 
 KEY = "#010203"          # cor "transparente" do Windows (cantos da pilula)
 BG, FG, MUTED = "#1f1b17", "#d9d2c9", "#8d847a"
+BUBBLE, BUBBLE_LINE, BUBBLE_FG = "#fbf5e9", "#c9bda8", "#2b2620"   # balao de fala
 OK, WARN, CRIT = "#4cc58b", "#eab04a", "#ef6a5c"
 # recorte do corpo do mascote dentro do viewBox original (240x220): x 30..166, y 66..160
 CROP_X, CROP_Y, CROP_W, CROP_H = 30.0, 66.0, 136.0, 94.0
@@ -44,6 +45,7 @@ class MiniPill:
         self.c.pack()
         self.ms, self.cur, self.text, self.drag, self.job = None, None, None, None, None
         self.hms = []
+        self.up = 0              # altura do balao de fala acima da pilula (a janela sobe esse tanto; a pilula nao se mexe)
         self.shown = None        # posicao exibida quando empurrada para nao cobrir a outra pilula (self.xy = a salva)
         self.vis = (0, 0, 0, 0)  # parte visivel dentro da janela: x0, y0, x1, y1
         self.font = None
@@ -80,7 +82,8 @@ class MiniPill:
         self.win.geometry("+%d+%d" % (x, y))
 
     def at(self):
-        return self.shown or self.xy
+        x, y = self.shown or self.xy
+        return x, y - self.up
 
     def reposition(self):
         try:
@@ -131,7 +134,9 @@ class MiniPill:
         parts, name = self.parts(), self.sprite_name()
         helpers = self.src.helpers() if hasattr(self.src, "helpers") else []
         shown, extra = helpers[:MAX_HELPERS], max(0, len(helpers) - MAX_HELPERS)
-        text = repr((parts, [h.get("state") for h in shown], extra))
+        speech = (self.src.speech() if hasattr(self.src, "speech") else None) or ""
+        speech = speech[:70]
+        text = repr((parts, [h.get("state") for h in shown], extra, speech))
         if not force and text == self.text and name == self.cur:
             return
         pts = SIZES[self.size]
@@ -158,6 +163,11 @@ class MiniPill:
         sep = " | "
         widths = [dot + 5 + self.font.measure(t) for t, _ in parts]
         L, T = round(PAD_L * s), round(PAD_T * s)          # folga a esquerda / em cima (so o mascote ocupa)
+        bh = fh + 6                                        # balao de fala (piadas): em cima, ou embaixo se faltar tela
+        B = bh + 8 if speech else 0
+        below = bool(B) and (self.shown or self.xy)[1] - B < self.app.vy
+        if B and not below:
+            T += B
         gap = 4 + round(26 * s)                            # espaco a direita do corpo: bracos/notebook nao cobrem a bolinha
         hs = s * HELPER_F                                  # mini agents: mesmo recorte, menores, pes alinhados
         hw = round(CROP_W * hs)
@@ -166,12 +176,24 @@ class MiniPill:
         hzone = len(shown) * hstep + (self.font.measure(more) + 6 if more else 0)
         pillw = padx + pw + gap + hzone + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
         Ht = H + 2 * pady
-        W, TH = L + pillw, T + Ht
+        PR = L + pillw                                     # borda direita da pilula
+        bw = self.font.measure(speech) + 18 if speech else 0
+        W, TH = max(PR, bw + 2), T + Ht + (B if below else 0)
         c.configure(width=W, height=TH)
         r = Ht // 2
         c.create_oval(L, T, L + Ht, T + Ht, fill=BG, outline="")
-        c.create_oval(W - Ht, T, W, T + Ht, fill=BG, outline="")
-        c.create_rectangle(L + r, T, W - r, T + Ht, fill=BG, outline="")
+        c.create_oval(PR - Ht, T, PR, T + Ht, fill=BG, outline="")
+        c.create_rectangle(L + r, T, PR - r, T + Ht, fill=BG, outline="")
+        if speech:
+            tx = L + padx + pw // 2
+            y0 = T + Ht + 7 if below else 2
+            c.create_rectangle(2, y0, bw, y0 + bh, fill=BUBBLE, outline=BUBBLE_LINE)
+            ty0, ty1 = (y0 - 5, y0) if below else (y0 + bh, y0 + bh + 6)
+            c.create_polygon(tx - 4, y0 if below else y0 + bh, tx + 4, y0 if below else y0 + bh, tx, ty0 if below else ty1,
+                             fill=BUBBLE, outline=BUBBLE_LINE)
+            c.create_line(tx - 3, y0 if below else y0 + bh, tx + 3, y0 if below else y0 + bh, fill=BUBBLE)
+            c.create_text(bw // 2 + 1, y0 + bh / 2, text=speech, fill=BUBBLE_FG, font=self.font)
+        self.up = 0 if below else B
         spr = self.src.sprite(name)
         scene = _Scene(c, self.win, 0, 0, W, TH)            # o mascote pode sair da pilula (bracos, notebook, Zzz)
         ms = self.MiniSprite(scene, spr, "pillpet")
@@ -197,7 +219,7 @@ class MiniPill:
             c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
             c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
             x += widths[i]
-        self.vis = (L, T, W, TH)
+        self.vis = (L, T, PR, T + Ht)
         self.win.geometry("%dx%d+%d+%d" % ((W, TH) + self.at()))
         if hasattr(self.app, "arrange_pills"):
             self.app.arrange_pills()
@@ -206,7 +228,7 @@ class MiniPill:
         """Se a parte visivel desta pilula encosta na da outra, vai para o lado dela; senao volta para a posicao salva."""
         if self.drag or other.drag:
             return
-        x, y = self.xy
+        x, y = self.xy[0], self.xy[1] - self.up
         l, t, r, b = self.vis
         ox, oy = other.at()
         ol, ot, orr, ob = other.vis
@@ -279,13 +301,13 @@ class MiniPill:
     def on_move(self, e):
         if self.drag:
             self.shown = None
-            self.xy = (e.x_root - self.drag[0], e.y_root - self.drag[1])
+            self.xy = (e.x_root - self.drag[0], e.y_root - self.drag[1] + self.up)
             self.win.geometry("+%d+%d" % self.xy)
 
     def on_up(self, _e):
         if self.drag:
             self.drag = None
-            self.app.cfg[self.pre + "x"], self.app.cfg[self.pre + "y"] = self.win.winfo_x(), self.win.winfo_y()
+            self.app.cfg[self.pre + "x"], self.app.cfg[self.pre + "y"] = self.win.winfo_x(), self.win.winfo_y() + self.up
             self.app.save()
             if hasattr(self.app, "arrange_pills"):
                 self.app.arrange_pills()

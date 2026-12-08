@@ -178,4 +178,10 @@ JOKES_SOLO = [
     [("Frag mich alles!", "prompt"), ("Nur nicht nach meinem Wissensstand.", "hallucinate")],
     [("Heute schon Kaffee gehabt?", "coffee"), ("Ich auch nicht. Bin KI, aber ich versteh.", "coffee")],
     [("Zähle hier Tokens...", "tokens"), ("Fertig. Hab alle verbraucht beim Nachdenken.", "tokens")],
+    [('Seht diesen Zaubertrick!', 'magic'), ('Abrakadabra! Dein Bug ist jetzt ein Feature.', 'magic')],
+    [('Zieh eine Karte, irgendeine.', 'magic'), ('Deine Karte: ein Merge-Konflikt.', 'magic')],
+    [('Ich jongliere 3 Aufgaben...', 'juggle'), ('Eine fiel runter. Deine.', 'juggle')],
+    [('Ich jongliere 3 Deadlines...', 'juggle'), ('Die vierte hat mich erwischt.', 'juggle')],
+    [('Ich sehe die Zukunft...', 'crystal'), ('Deploy am Freitag. Lauf!', 'crystal')],
+    [('Die Kristallkugel sagt...', 'crystal'), ('Deine Tests laufen. Beim 7. Versuch.', 'crystal')],
 ]

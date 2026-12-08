@@ -178,4 +178,10 @@ JOKES_SOLO = [
     [("¡Pregúntame lo que quieras!", "prompt"), ("Menos la fecha de corte.", "hallucinate")],
     [("¿Ya tomaste café hoy?", "coffee"), ("Yo tampoco. Soy IA, pero te entiendo.", "coffee")],
     [("Contando tokens por aquí...", "tokens"), ("Listo. Los gasté pensando en eso.", "tokens")],
+    [('¡Mira este truco de magia!', 'magic'), ('¡Abracadabra! Tu bug ahora es una feature.', 'magic')],
+    [('Elige una carta, cualquiera.', 'magic'), ('Tu carta: conflicto de merge.', 'magic')],
+    [('Malabares con 3 tareas...', 'juggle'), ('Se me cayó una. Era la tuya.', 'juggle')],
+    [('Malabares con 3 plazos...', 'juggle'), ('El cuarto me encontró.', 'juggle')],
+    [('Veo el futuro...', 'crystal'), ('Deploy en viernes. Corre.', 'crystal')],
+    [('La bola de cristal dice...', 'crystal'), ('Tus tests pasan. Al 7º intento.', 'crystal')],
 ]

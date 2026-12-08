@@ -203,4 +203,10 @@ JOKES_SOLO = [
     [("Ask me anything!", "prompt"), ("Just not the knowledge cutoff date.", "hallucinate")],
     [("Had your coffee today?", "coffee"), ("Me neither. I'm an AI, but I get it.", "coffee")],
     [("Counting tokens here...", "tokens"), ("Done. Spent them all thinking about it.", "tokens")],
+    [('Watch this magic trick!', 'magic'), ('Abracadabra! Your bug is now a feature.', 'magic')],
+    [('Pick a card, any card.', 'magic'), ('Your card: a merge conflict.', 'magic')],
+    [('Juggling three tasks...', 'juggle'), ('Dropped one. It was yours.', 'juggle')],
+    [('Juggling three deadlines...', 'juggle'), ('The fourth one found me.', 'juggle')],
+    [('I see the future...', 'crystal'), ('A deploy on Friday. Run.', 'crystal')],
+    [('The crystal ball says...', 'crystal'), ('Your tests pass. On retry number 7.', 'crystal')],
 ]

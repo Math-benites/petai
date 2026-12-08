@@ -193,6 +193,7 @@ def cx_read():
     return res
 
 IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 1}  # o padrao domina
+JOKE_EVERY = (150, 330)  # segundos entre uma piada/fala e outra (so com o mascote parado)
 LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
 HELPER_SPRITE = "laptop"  # mini agents trabalham no notebook
 
@@ -663,6 +664,9 @@ class ClaudeSrc:
     def sprite(self, name):
         return self.app.sprite(name)
 
+    def speech(self):
+        return self.app.joke_text()
+
     def helpers(self):
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
         return list((self.app.w or {}).get("helpers") or [])
@@ -723,6 +727,7 @@ class Pet:
         self.update_busy = False
         self.w = self.watcher.result
         self.idle_name, self.idle_until, self.laptop_ok = "idle", 0.0, 0.0
+        self.joke, self.next_joke = None, time.time() + 40
         self.claude_on = self.claude_on_new = claude_logged_in()
         self.codex_on = self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_busy, self.cx_read_at = None, False, 0.0
@@ -797,6 +802,9 @@ class Pet:
     def extend_menu(self, menu):
         """Itens comuns do menu de botao direito das pilulas (tamanho e tempo de reset ficam na propria pilula)."""
         menu.add_separator()
+        menu.add_command(label=tr("m.joke"), command=self.tell_joke)
+        gag_var = tk.BooleanVar(value=bool(self.cfg.get("gags", True)))
+        menu.add_checkbutton(label=tr("m.gags"), variable=gag_var, command=lambda: self.toggle_gags(gag_var.get()))
         menu.add_command(label=tr("m.refresh"), command=lambda: self.refresh_usage(True))
         cx_var = tk.BooleanVar(value=bool(self.cfg.get("codex", True)))
         menu.add_checkbutton(label=tr("m.codex"), variable=cx_var, command=lambda: self.toggle_codex(cx_var.get()))
@@ -812,6 +820,12 @@ class Pet:
         menu.add_cascade(label=tr("m.language"), menu=lm)
         menu.add_command(label=tr("m.minimize"), command=self.hide_to_tray)
         menu.add_command(label=tr("m.quit"), command=self.quit)
+
+    def toggle_gags(self, on):
+        self.cfg["gags"] = bool(on)
+        if not on:
+            self.joke = None
+        self.save()
 
     def toggle_codex(self, on):
         self.cfg["codex"] = bool(on)
@@ -989,6 +1003,10 @@ class Pet:
         s = self.w.get("state", "asleep")
         if s == "idle":
             now = time.time()
+            anim = self.joke_step(now)
+            if anim:
+                self.idle_until = 0.0
+                return anim
             if now >= self.idle_until:  # padrao na maior parte do tempo; variacoes de vez em quando, 1 loop cada
                 if self.idle_name != "idle":
                     self.idle_name = "idle"
@@ -1006,7 +1024,41 @@ class Pet:
                 self.idle_until = now + self.sprite(self.idle_name).duration * loops
             return self.idle_name
         self.idle_until = 0.0
+        self.joke = None
         return s
+
+    def step_secs(self, anim):
+        return min(max(self.sprite(anim).duration, 4.5), 9.0)
+
+    def joke_step(self, now):
+        """Animacao do passo atual da piada/fala (None = nenhuma). A pilula mostra o texto em um balao (joke_text)."""
+        j = self.joke
+        if j:
+            if now >= j["until"]:
+                j["i"] += 1
+                if j["i"] >= len(j["steps"]):
+                    self.joke, self.next_joke = None, now + random.uniform(*JOKE_EVERY)
+                    return None
+                j["until"] = now + self.step_secs(j["steps"][j["i"]][1])
+            return j["steps"][j["i"]][1]
+        if not self.cfg.get("gags", True) or now < self.next_joke:
+            return None
+        jokes, quips = i18n.jokes_solo(), i18n.quips()
+        if jokes and (random.random() < 0.75 or not quips):
+            steps = list(random.choice(jokes))
+        elif quips:
+            steps = [(random.choice(quips), random.choice(["idle-look-around", "greeting"]))]
+        else:
+            return None
+        self.joke = dict(steps=steps, i=0, until=now + self.step_secs(steps[0][1]))
+        return steps[0][1]
+
+    def joke_text(self):
+        j = self.joke
+        return j["steps"][j["i"]][0] if j and self.w.get("state") == "idle" else None
+
+    def tell_joke(self):
+        self.joke, self.next_joke = None, 0.0
 
     def cx_state(self):
         cx = self.codex or {}
