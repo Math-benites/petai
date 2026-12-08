@@ -44,6 +44,8 @@ class MiniPill:
         self.c.pack()
         self.ms, self.cur, self.text, self.drag, self.job = None, None, None, None, None
         self.hms = []
+        self.shown = None        # posicao exibida quando empurrada para nao cobrir a outra pilula (self.xy = a salva)
+        self.vis = (0, 0, 0, 0)  # parte visivel dentro da janela: x0, y0, x1, y1
         self.font = None
         self.menu = tk.Menu(w, tearoff=0)
         self.size_var = tk.StringVar(value=self.size)
@@ -77,9 +79,12 @@ class MiniPill:
         self.xy = (x, y)
         self.win.geometry("+%d+%d" % (x, y))
 
+    def at(self):
+        return self.shown or self.xy
+
     def reposition(self):
         try:
-            self.win.geometry("+%d+%d" % self.xy)
+            self.win.geometry("+%d+%d" % self.at())
         except tk.TclError:
             pass
 
@@ -176,7 +181,7 @@ class MiniPill:
         ty = T + Ht / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
         for i, h in enumerate(shown):
-            hspr = self.src.sprite(h.get("state") or "thinking")
+            hspr = self.src.sprite(self.src.helper_sprite(h) if hasattr(self.src, "helper_sprite") else h.get("state") or "thinking")
             hm = self.MiniSprite(scene, hspr, "pillhp%d" % i)
             hm.build(x - (CROP_X - hspr.vx) * hs, bottom - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
                      layer="pillhelper")
@@ -192,7 +197,36 @@ class MiniPill:
             c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
             c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
             x += widths[i]
-        self.win.geometry("%dx%d+%d+%d" % (W, TH, self.xy[0], self.xy[1]))
+        self.vis = (L, T, W, TH)
+        self.win.geometry("%dx%d+%d+%d" % ((W, TH) + self.at()))
+        if hasattr(self.app, "arrange_pills"):
+            self.app.arrange_pills()
+
+    def avoid(self, other):
+        """Se a parte visivel desta pilula encosta na da outra, vai para o lado dela; senao volta para a posicao salva."""
+        if self.drag or other.drag:
+            return
+        x, y = self.xy
+        l, t, r, b = self.vis
+        ox, oy = other.at()
+        ol, ot, orr, ob = other.vis
+        A = (x + l, y + t, x + r, y + b)
+        B = (ox + ol, oy + ot, ox + orr, oy + ob)
+        want = None
+        if A[0] < B[2] + 4 and B[0] < A[2] + 4 and A[1] < B[3] and B[1] < A[3]:
+            if A[0] >= B[0]:
+                nx = B[2] + 6 - l                          # a direita da outra
+                if nx + r > self.app.vx + self.app.vw:      # sem espaco: vai para a esquerda
+                    nx = B[0] - 6 - r
+            else:
+                nx = B[0] - 6 - r
+            want = (nx, y)
+        if want != self.shown:
+            self.shown = want
+            try:
+                self.win.geometry("+%d+%d" % self.at())
+            except tk.TclError:
+                pass
 
     def stop_helpers(self):
         for hm in self.hms:
@@ -244,6 +278,7 @@ class MiniPill:
 
     def on_move(self, e):
         if self.drag:
+            self.shown = None
             self.xy = (e.x_root - self.drag[0], e.y_root - self.drag[1])
             self.win.geometry("+%d+%d" % self.xy)
 
@@ -252,6 +287,8 @@ class MiniPill:
             self.drag = None
             self.app.cfg[self.pre + "x"], self.app.cfg[self.pre + "y"] = self.win.winfo_x(), self.win.winfo_y()
             self.app.save()
+            if hasattr(self.app, "arrange_pills"):
+                self.app.arrange_pills()
 
     def close(self):
         try:

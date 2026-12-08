@@ -40,7 +40,7 @@ USAGE_POLL = 300  # s entre consultas a API de uso (ela devolve 429 se for consu
 CODEX_DIR = Path(os.environ.get("CODEX_HOME") or (cb.HOME / ".codex"))
 CODEX_SESS = CODEX_DIR / "sessions"
 # o parceiro do Codex e o mesmo mascote, so que azul com olhos pretos (corpo laranja -> azul; o olho ja e preto)
-CX_RECOLOR = {"#DD775B": "#3b9cff"}
+CX_RECOLOR = {"#DD775B": "#3b9cff", "#B8613F": "#2a7bd6"}
 
 
 def claude_logged_in():
@@ -192,7 +192,8 @@ def cx_read():
             return res
     return res
 
-IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3}
+IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3, "laptop": 2}
+HELPER_SPRITE = "laptop"  # mini agents trabalham no notebook
 
 
 SHOW_FLAG = CFG_DIR / "show.flag"
@@ -665,6 +666,10 @@ class ClaudeSrc:
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
         return list((self.app.w or {}).get("helpers") or [])
 
+    @staticmethod
+    def helper_sprite(_h):
+        return HELPER_SPRITE
+
 
 class CodexSrc:
     """Fonte de dados da pilula do Codex (mascote azul com olhos pretos)."""
@@ -781,6 +786,12 @@ class Pet:
     def refresh_pills(self):
         for p in self.pills.values():
             p.refresh(force=True)
+
+    def arrange_pills(self):
+        """A pilula do Codex sai da frente quando a do Claude cresce (mini agents) e volta quando ela encolhe."""
+        cl, cx = self.pills.get("claude"), self.pills.get("codex")
+        if cl and cx:
+            cx.avoid(cl)
 
     def extend_menu(self, menu):
         """Itens comuns do menu de botao direito das pilulas (tamanho e tempo de reset ficam na propria pilula)."""
