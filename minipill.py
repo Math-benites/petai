@@ -221,6 +221,8 @@ class MiniPill:
             x += widths[i]
         self.vis = (L, T, PR, T + Ht)
         self.win.geometry("%dx%d+%d+%d" % ((W, TH) + self.at()))
+        self.win.update_idletasks()
+        self.reposition()                                  # o Tk perde o Y quando o tamanho muda junto: reaplica so a posicao
         if hasattr(self.app, "arrange_pills"):
             self.app.arrange_pills()
 
@@ -235,7 +237,7 @@ class MiniPill:
         A = (x + l, y + t, x + r, y + b)
         B = (ox + ol, oy + ot, ox + orr, oy + ob)
         want = None
-        if A[0] < B[2] + 4 and B[0] < A[2] + 4 and A[1] < B[3] and B[1] < A[3]:
+        if A[0] < B[2] and B[0] < A[2] and A[1] < B[3] and B[1] < A[3]:
             if A[0] >= B[0]:
                 nx = B[2] + 6 - l                          # a direita da outra
                 if nx + r > self.app.vx + self.app.vw:      # sem espaco: vai para a esquerda

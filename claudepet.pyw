@@ -193,7 +193,7 @@ def cx_read():
     return res
 
 IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 1}  # o padrao domina
-JOKE_EVERY = (150, 330)  # segundos entre uma piada/fala e outra (so com o mascote parado)
+JOKE_EVERY = (40, 110)  # segundos entre uma piada/fala e outra (so com o mascote parado)
 LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
 HELPER_SPRITE = "laptop"  # mini agents trabalham no notebook
 
@@ -727,7 +727,7 @@ class Pet:
         self.update_busy = False
         self.w = self.watcher.result
         self.idle_name, self.idle_until, self.laptop_ok = "idle", 0.0, 0.0
-        self.joke, self.next_joke = None, time.time() + 40
+        self.joke, self.next_joke = None, time.time() + 20
         self.claude_on = self.claude_on_new = claude_logged_in()
         self.codex_on = self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_busy, self.cx_read_at = None, False, 0.0
