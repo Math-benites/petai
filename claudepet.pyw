@@ -661,6 +661,10 @@ class ClaudeSrc:
     def sprite(self, name):
         return self.app.sprite(name)
 
+    def helpers(self):
+        """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
+        return list((self.app.w or {}).get("helpers") or [])
+
 
 class CodexSrc:
     """Fonte de dados da pilula do Codex (mascote azul com olhos pretos)."""
@@ -677,6 +681,9 @@ class CodexSrc:
 
     def sprite(self, name):
         return self.app.sprite(name, CX_RECOLOR)
+
+    def helpers(self):
+        return []
 
 
 class Pet:

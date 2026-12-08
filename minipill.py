@@ -12,6 +12,8 @@ OK, WARN, CRIT = "#4cc58b", "#eab04a", "#ef6a5c"
 CROP_X, CROP_Y, CROP_W, CROP_H = 30.0, 66.0, 136.0, 94.0
 PAD_L, PAD_T = 22.0, 70.0   # folga (em unidades do SVG) a esquerda e acima do corpo para as animacoes
 SIZES = {"xs": 8, "s": 9, "m": 11}   # pontos da fonte
+MAX_HELPERS = 3          # mini agents (sub-agentes) desenhados ao lado do mascote; o resto vira "+N"
+HELPER_F = 0.62          # escala do mini agent em relacao ao mascote principal
 
 
 class _Scene:
@@ -41,6 +43,7 @@ class MiniPill:
         self.c = tk.Canvas(w, bg=KEY, highlightthickness=0, bd=0)
         self.c.pack()
         self.ms, self.cur, self.text, self.drag, self.job = None, None, None, None, None
+        self.hms = []
         self.font = None
         self.menu = tk.Menu(w, tearoff=0)
         self.size_var = tk.StringVar(value=self.size)
@@ -121,7 +124,9 @@ class MiniPill:
         self.size_var.set(self.size)
         self.reset_var.set(bool(self.app.cfg.get("pill_reset", True)))
         parts, name = self.parts(), self.sprite_name()
-        text = repr(parts)
+        helpers = self.src.helpers() if hasattr(self.src, "helpers") else []
+        shown, extra = helpers[:MAX_HELPERS], max(0, len(helpers) - MAX_HELPERS)
+        text = repr((parts, [h.get("state") for h in shown], extra))
         if not force and text == self.text and name == self.cur:
             return
         pts = SIZES[self.size]
@@ -138,6 +143,7 @@ class MiniPill:
                 except tk.TclError:
                     pass
             self.ms = None
+        self.stop_helpers()
         fh = self.font.metrics("linespace")
         padx, pady = max(5, fh // 2), max(2, fh // 6)
         H = round(fh * 1.35)                                  # altura do mascote
@@ -148,7 +154,12 @@ class MiniPill:
         widths = [dot + 5 + self.font.measure(t) for t, _ in parts]
         L, T = round(PAD_L * s), round(PAD_T * s)          # folga a esquerda / em cima (so o mascote ocupa)
         gap = 4 + round(26 * s)                            # espaco a direita do corpo: bracos/notebook nao cobrem a bolinha
-        pillw = padx + pw + gap + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
+        hs = s * HELPER_F                                  # mini agents: mesmo recorte, menores, pes alinhados
+        hw = round(CROP_W * hs)
+        hstep = hw + round(26 * hs)                        # espaco para os bracos/notebook de cada um
+        more = "+%d" % extra if extra else ""
+        hzone = len(shown) * hstep + (self.font.measure(more) + 6 if more else 0)
+        pillw = padx + pw + gap + hzone + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
         Ht = H + 2 * pady
         W, TH = L + pillw, T + Ht
         c.configure(width=W, height=TH)
@@ -163,6 +174,17 @@ class MiniPill:
         self.ms = ms
         x = L + padx + pw + gap
         ty = T + Ht / 2
+        bottom = T + pady + H                              # base do corpo do mascote principal
+        for i, h in enumerate(shown):
+            hspr = self.src.sprite(h.get("state") or "thinking")
+            hm = self.MiniSprite(scene, hspr, "pillhp%d" % i)
+            hm.build(x - (CROP_X - hspr.vx) * hs, bottom - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
+                     layer="pillhelper")
+            self.hms.append(hm)
+            x += hstep
+        if more:
+            c.create_text(x, ty, text=more, fill=MUTED, font=self.font, anchor="w")
+            x += self.font.measure(more) + 6
         for i, (t, col) in enumerate(parts):
             if i:
                 c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")
@@ -171,6 +193,16 @@ class MiniPill:
             c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
             x += widths[i]
         self.win.geometry("%dx%d+%d+%d" % (W, TH, self.xy[0], self.xy[1]))
+
+    def stop_helpers(self):
+        for hm in self.hms:
+            hm.alive = False
+            if hm.job:
+                try:
+                    self.app.root.after_cancel(hm.job)
+                except tk.TclError:
+                    pass
+        self.hms = []
 
     def keep_on_top(self):
         """A barra de tarefas do Windows tambem e 'sempre no topo': quando ela recebe um clique passa por cima da pill.
@@ -227,6 +259,7 @@ class MiniPill:
                 self.win.after_cancel(self.job)
             if self.ms:
                 self.ms.alive = False
+            self.stop_helpers()
             self.win.destroy()
         except tk.TclError:
             pass
