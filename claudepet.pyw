@@ -192,7 +192,8 @@ def cx_read():
             return res
     return res
 
-IDLE_VARIANTS = {"idle": 2, "idle-look-around": 3, "idle-breathe": 3, "laptop": 2}
+IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 1}  # o padrao domina
+LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
 HELPER_SPRITE = "laptop"  # mini agents trabalham no notebook
 
 
@@ -721,7 +722,7 @@ class Pet:
         self.version = updater.local_version(HERE)
         self.update_busy = False
         self.w = self.watcher.result
-        self.idle_name, self.idle_until = "idle", 0.0
+        self.idle_name, self.idle_until, self.laptop_ok = "idle", 0.0, 0.0
         self.claude_on = self.claude_on_new = claude_logged_in()
         self.codex_on = self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_busy, self.cx_read_at = None, False, 0.0
@@ -988,15 +989,21 @@ class Pet:
         s = self.w.get("state", "asleep")
         if s == "idle":
             now = time.time()
-            if now >= self.idle_until:  # troca de variante de idle a cada 1-2 loops
-                opts = [(n, wt) for n, wt in IDLE_VARIANTS.items() if n != self.idle_name]
-                pick = random.random() * sum(wt for _, wt in opts)
-                for n, wt in opts:
-                    if pick < wt:
-                        self.idle_name = n
-                        break
-                    pick -= wt
-                self.idle_until = now + self.sprite(self.idle_name).duration * (1 + random.randint(0, 1))
+            if now >= self.idle_until:  # padrao na maior parte do tempo; variacoes de vez em quando, 1 loop cada
+                if self.idle_name != "idle":
+                    self.idle_name = "idle"
+                else:
+                    opts = [(n, wt) for n, wt in IDLE_VARIANTS.items() if n != "laptop" or now >= self.laptop_ok]
+                    pick = random.random() * sum(wt for _, wt in opts)
+                    for n, wt in opts:
+                        if pick < wt:
+                            self.idle_name = n
+                            break
+                        pick -= wt
+                    if self.idle_name == "laptop":
+                        self.laptop_ok = now + LAPTOP_COOLDOWN
+                loops = 1 + random.randint(0, 1) if self.idle_name == "idle" else 1
+                self.idle_until = now + self.sprite(self.idle_name).duration * loops
             return self.idle_name
         self.idle_until = 0.0
         return s
