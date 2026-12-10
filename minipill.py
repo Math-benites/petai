@@ -3,6 +3,7 @@ Pensada para ficar em cima da barra de titulo/sistema, camuflada. Usa os mesmos 
 Arraste para mover; botao direito: tamanho, tempo de reset e demais opcoes do app."""
 from datetime import datetime, timezone
 from math import ceil, cos, sin, tau
+from textwrap import wrap
 from time import monotonic
 import tkinter as tk
 import tkinter.font as tkfont
@@ -64,6 +65,9 @@ class MiniPill:
         self.helper_centers = []
         self.helper_floor = 0
         self.flare = None
+        self.caption_text = None
+        self.caption_started = 0
+        self.caption_job = None
         self.up = 0              # altura do balao de fala acima da pilula (a janela sobe esse tanto; a pilula nao se mexe)
         self.shown = None        # posicao exibida quando empurrada para nao cobrir a outra pilula (self.xy = a salva)
         self.vis = (0, 0, 0, 0)  # parte visivel dentro da janela: x0, y0, x1, y1
@@ -174,7 +178,10 @@ class MiniPill:
         queued = len(helpers) - len(shown)
         speech = (self.src.speech() if hasattr(self.src, "speech") else None) or ""
         speech = speech[:70]
-        squad_speech = self.src.squad_speech() if hasattr(self.src, "squad_speech") else None
+        squad_speech = self.src.squad_speech() if shown and hasattr(self.src, "squad_speech") else None
+        if squad_speech != self.caption_text:
+            self.caption_text = squad_speech
+            self.caption_started = monotonic()
         text = (parts, [(h["id"], h["state"]) for h in shown], start, queued, speech, squad_speech)
         if not force and text == self.text and name == self.cur:
             return
@@ -188,6 +195,7 @@ class MiniPill:
             self.queue_font = tkfont.Font(family="Consolas", size=max(7, pts - 2), weight="bold")
         self.text, self.cur = text, name
         c = self.c
+        self.stop_squad_caption()
         c.delete("all")
         if self.ms:
             self.ms.alive = False
@@ -251,7 +259,10 @@ class MiniPill:
         ty = T + Ht / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
         self.helper_floor = bottom
-        helper_scene = _Scene(c, self.win, x, T, helper_width, bottom - T)
+        helper_top = T + self.queue_font.metrics("linespace") if squad_speech else T
+        if squad_speech:
+            hs = min(hs, (bottom - helper_top) / CROP_H)
+        helper_scene = _Scene(c, self.win, x, helper_top, helper_width, bottom - helper_top)
         self.helper_centers = []
         gear_scale = min(max(1, round(s * 4)), hstep / 22)
         for i in range(len(shown)):
@@ -270,25 +281,18 @@ class MiniPill:
                 c.create_rectangle(gx + x0 * gear_scale, gy + y0 * gear_scale,
                                    gx + x1 * gear_scale, gy + y1 * gear_scale,
                                    fill=color, width=0, tags="pillhelper")
+        if squad_speech:
+            self.draw_squad_caption(x, T, helper_width)
         x += hzone
         if queued:
             c.create_text(x - badge_width / 2, ty, text=queue_label, fill=WARN, font=self.queue_font)
-        if squad_speech:
-            space = PR - padx - x
-            if self.font.measure(squad_speech) > space:
-                shortened = squad_speech
-                while shortened and self.font.measure(shortened + "…") > space:
-                    shortened = shortened[:-1]
-                squad_speech = shortened.rstrip() + "…"
-            c.create_text(x, ty, text=squad_speech, fill=FG, font=self.font, anchor="w")
-        else:
-            for i, (t, col) in enumerate(parts):
-                if i:
-                    c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")
-                    x += self.font.measure(sep)
-                c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
-                c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
-                x += widths[i]
+        for i, (t, col) in enumerate(parts):
+            if i:
+                c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")
+                x += self.font.measure(sep)
+            c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
+            c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
+            x += widths[i]
         self.vis = (L, T, PR, T + Ht)
         self.win.geometry("%dx%d+%d+%d" % ((W, TH) + self.at()))
         self.win.update_idletasks()
@@ -334,6 +338,29 @@ class MiniPill:
                 except tk.TclError:
                     pass
         self.hms = []
+
+    def stop_squad_caption(self):
+        if self.caption_job is not None:
+            self.win.after_cancel(self.caption_job)
+            self.caption_job = None
+
+    def draw_squad_caption(self, x, top, width):
+        columns = max(1, int((width - 4) / self.queue_font.measure("M")))
+        chunks = wrap(self.caption_text, width=columns, break_on_hyphens=False)
+        item = self.c.create_text(x + width / 2, top, anchor="n", fill=FG,
+                                  font=self.queue_font, tags="squad_caption")
+        interval = 4.2 / len(chunks)
+
+        def update():
+            self.caption_job = None
+            elapsed = monotonic() - self.caption_started
+            index = min(len(chunks) - 1, int(elapsed / interval))
+            self.c.itemconfigure(item, text=chunks[index])
+            if index + 1 < len(chunks):
+                delay = max(1, ceil(((index + 1) * interval - elapsed) * 1000))
+                self.caption_job = self.win.after(delay, update)
+
+        update()
 
     def slide_helpers(self, scales, done=None, previous=1):
         self.helper_slide_job = None
@@ -452,6 +479,7 @@ class MiniPill:
                 self.win.after_cancel(self.job)
             if self.flare is not None:
                 self.win.after_cancel(self.flare)
+            self.stop_squad_caption()
             if self.ms:
                 self.ms.alive = False
             self.stop_helpers()
