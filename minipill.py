@@ -17,7 +17,7 @@ PAD_L, PAD_T = 22.0, 70.0   # folga (em unidades do SVG) a esquerda e acima do c
 SIZES = {"xs": 8, "s": 9, "m": 11}   # pontos da fonte
 VISIBLE_HELPERS = 3
 HELPER_ROTATION_SECONDS = 4
-HELPER_SLIDE = (1, 1, 2, 2)
+HELPER_SLIDE = (0.9, 0.8, 0.6, 0.4)
 # Retângulos em unidades de pixel art: fuzil, granada e tanque em miniatura.
 HELPER_GEAR = (
     ((0, 2, 12, 4, "#657164"), (1, 1, 8, 2, "#a5b4a0"), (0, 4, 3, 5, "#91623e"),
@@ -61,6 +61,7 @@ class MiniPill:
         self.helper_rotation_started = None
         self.helper_slide_job = None
         self.helper_centers = []
+        self.helper_floor = 0
         self.flare = None
         self.up = 0              # altura do balao de fala acima da pilula (a janela sobe esse tanto; a pilula nao se mexe)
         self.shown = None        # posicao exibida quando empurrada para nao cobrir a outra pilula (self.xy = a salva)
@@ -236,18 +237,20 @@ class MiniPill:
         x = L + padx + pw + gap
         ty = T + Ht / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
+        self.helper_floor = bottom
+        helper_scene = _Scene(c, self.win, x, T, hzone, bottom - T)
         self.helper_centers = []
         gear_scale = max(1, round(s * 4))
         for i in range(len(shown)):
             hx = x + i * hstep + (hstep - CROP_W * hs) / 2
             slot = start + i
             hspr = self.src.helper_sprite(slot)
-            hm = self.MiniSprite(scene, hspr, "pillhp%d" % i)
+            hm = self.MiniSprite(helper_scene, hspr, "pillhp%d" % i)
             hm.idx = (start + i) % len(hspr.timeline)
             hm.build(hx - (CROP_X - hspr.vx) * hs, bottom - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
                      layer="pillhelper")
             self.hms.append(hm)
-            gx = hx + CROP_W * hs / 2
+            gx = min(hx + CROP_W * hs / 2, x + (i + 1) * hstep - 14 * gear_scale)
             gy = bottom - 8 * gear_scale
             self.helper_centers.append((gx, gy))
             for x0, y0, x1, y1, color in HELPER_GEAR[slot % len(HELPER_GEAR)]:
@@ -311,84 +314,62 @@ class MiniPill:
                     pass
         self.hms = []
 
-    def slide_helpers(self, offsets, done=None):
+    def slide_helpers(self, scales, done=None, previous=1):
         self.helper_slide_job = None
-        if offsets:
-            self.c.move("pillhelper", 0, offsets[0])
-            self.helper_slide_job = self.win.after(24, self.slide_helpers, offsets[1:], done)
+        if scales:
+            scale = scales[0]
+            self.c.scale("pillhelper", 0, self.helper_floor, 1, scale / previous)
+            self.helper_slide_job = self.win.after(24, self.slide_helpers, scales[1:], done, scale)
         elif done:
             done()
 
     def swap_helpers(self):
         self.refresh(force=True)
-        self.c.move("pillhelper", 0, sum(HELPER_SLIDE))
-        self.slide_helpers(tuple(-offset for offset in reversed(HELPER_SLIDE)))
+        self.slide_helpers(tuple(reversed(HELPER_SLIDE)) + (1,))
 
     def launch_flare(self, finished):
         if self.flare is not None or not self.helper_centers:
             return
-        from ctypes import WINFUNCTYPE, windll
-        from ctypes.wintypes import DWORD, HWND, INT
-
         visible = [agent for agent, _ in self.text[1]]
         index = next((i for i, agent in enumerate(visible) if agent in finished), 0)
-        x, y = self.helper_centers[index]
-        wx, wy = self.at()
-        a = self.app
-        x, y = wx + x - a.vx, wy + y - a.vy
-        overlay = tk.Toplevel(self.win)
-        overlay.withdraw()
-        overlay.overrideredirect(True)
-        overlay.attributes("-transparentcolor", KEY)
-        overlay.attributes("-topmost", True)
-        overlay.geometry("%dx%d+%d+%d" % (a.vw, a.vh, a.vx, a.vy))
-        canvas = tk.Canvas(overlay, bg=KEY, borderwidth=0, highlightthickness=0)
-        canvas.pack(fill="both", expand=True)
-        overlay.update_idletasks()
-        user32 = windll.user32
-        ancestor = WINFUNCTYPE(HWND, HWND, DWORD)(("GetAncestor", user32))
-        get_style = WINFUNCTYPE(INT, HWND, INT)(("GetWindowLongW", user32))
-        set_style = WINFUNCTYPE(INT, HWND, INT, INT)(("SetWindowLongW", user32))
-        hwnd = ancestor(overlay.winfo_id(), 2)
-        if not hwnd:
-            overlay.destroy()
-            return
-        set_style(hwnd, -20, get_style(hwnd, -20) | 0x08000020)
-        self.flare = overlay
-        overlay.deiconify()
-        burst_x = max(50, min(a.vw - 50, x + 56))
-        burst_y = max(55, y - a.vh * 0.66)
-        toss_time = 0.3 if y < a.vh / 3 else 0
-        rise_from = a.vh * 0.78 if toss_time else y
+        x, _ = self.helper_centers[index]
         started = monotonic()
 
         def frame():
             elapsed = monotonic() - started
-            canvas.delete("all")
-            if elapsed < toss_time:
-                py = y + (rise_from - y) * (elapsed / toss_time) ** 2
-                canvas.create_rectangle(x - 3, py - 3, x + 3, py + 3, fill="#ffab50", outline="")
-            elif elapsed < toss_time + 0.7:
-                progress = (elapsed - toss_time) / 0.7
-                px = x + (burst_x - x) * progress
-                py = rise_from + (burst_y - rise_from) * progress
-                canvas.create_line(px, py, px - 7, py + 32, fill="#e15a36", width=3)
-                canvas.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#fff398", outline="")
-            elif elapsed < toss_time + 1.35:
-                progress = (elapsed - toss_time - 0.7) / 0.65
-                radius = 8 + 64 * progress
-                for i in range(24):
-                    angle = tau * i / 24
-                    px = burst_x + cos(angle) * radius * (0.7 + 0.15 * (i % 3))
-                    py = burst_y + sin(angle) * radius + 32 * progress ** 2
-                    size = max(1, round(5 * (1 - progress)))
-                    color = ("#fff398", "#ffab50", "#ed6345")[i % 3]
-                    canvas.create_rectangle(px - size, py - size, px + size, py + size, fill=color, width=0)
-            else:
+            self.c.delete("pillflare")
+            if elapsed >= 0.9:
                 self.flare = None
-                overlay.destroy()
                 return
-            overlay.after(16, frame)
+
+            left, top, right, bottom = self.vis
+            radius = (bottom - top) / 2
+            x0, x1 = left + radius + 2, right - radius - 2
+            y0, y1 = top + 2, bottom - 2
+            center_x = max(x0, min(x1, x))
+            peak_y = y0 + (y1 - y0) * 0.32
+
+            def spark(px, py, size, color):
+                px = max(x0, min(x1, px))
+                py = max(y0, min(y1, py))
+                self.c.create_rectangle(max(x0, px - size), max(y0, py - size),
+                                        min(x1, px + size), min(y1, py + size),
+                                        fill=color, width=0, tags="pillflare")
+
+            if elapsed < 0.32:
+                py = y1 + (peak_y - y1) * (elapsed / 0.32)
+                spark(center_x, py + 4, 1, "#ed6345")
+                spark(center_x, py + 2, 1, "#ffab50")
+                spark(center_x, py, 2, "#fff398")
+            else:
+                progress = (elapsed - 0.32) / 0.58
+                for i in range(12):
+                    angle = tau * i / 12
+                    px = center_x + cos(angle) * radius * 1.35 * progress
+                    py = peak_y + sin(angle) * radius * progress * 0.6 + 4 * progress ** 2
+                    color = ("#fff398", "#ffab50", "#ed6345")[i % 3]
+                    spark(px, py, 2 - progress, color)
+            self.flare = self.win.after(20, frame)
 
         frame()
 
@@ -448,6 +429,8 @@ class MiniPill:
         try:
             if self.job:
                 self.win.after_cancel(self.job)
+            if self.flare is not None:
+                self.win.after_cancel(self.flare)
             if self.ms:
                 self.ms.alive = False
             self.stop_helpers()
