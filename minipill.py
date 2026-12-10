@@ -2,6 +2,7 @@
 Pensada para ficar em cima da barra de titulo/sistema, camuflada. Usa os mesmos SVGs animados do app.
 Arraste para mover; botao direito: tamanho, tempo de reset e demais opcoes do app."""
 from datetime import datetime, timezone
+from math import ceil
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -13,8 +14,16 @@ OK, WARN, CRIT = "#4cc58b", "#eab04a", "#ef6a5c"
 CROP_X, CROP_Y, CROP_W, CROP_H = 30.0, 66.0, 136.0, 94.0
 PAD_L, PAD_T = 22.0, 70.0   # folga (em unidades do SVG) a esquerda e acima do corpo para as animacoes
 SIZES = {"xs": 8, "s": 9, "m": 11}   # pontos da fonte
-MAX_HELPERS = 3          # mini agents (sub-agentes) desenhados ao lado do mascote; o resto vira "+N"
-HELPER_F = 0.62          # escala do mini agent em relacao ao mascote principal
+MAX_HELPERS = 18
+
+
+def helper_formation(count):
+    """Colunas, escala e nome da formação pelo total de subagentes ativos."""
+    if count > 10:
+        return 6, 0.42, "Exército"
+    if count > 3:
+        return ceil(count / 2), 0.5, "Esquadrão"
+    return max(1, count), 0.62, ""
 
 
 class _Scene:
@@ -133,10 +142,11 @@ class MiniPill:
         self.reset_var.set(bool(self.app.cfg.get("pill_reset", True)))
         parts, name = self.parts(), self.sprite_name()
         helpers = self.src.helpers() if hasattr(self.src, "helpers") else []
-        shown, extra = helpers[:MAX_HELPERS], max(0, len(helpers) - MAX_HELPERS)
+        shown = sorted(helpers, key=lambda h: h["id"])[:MAX_HELPERS]
+        count = len(helpers)
         speech = (self.src.speech() if hasattr(self.src, "speech") else None) or ""
         speech = speech[:70]
-        text = repr((parts, [h.get("state") for h in shown], extra, speech))
+        text = (parts, [(h["id"], h["state"]) for h in shown], count, speech)
         if not force and text == self.text and name == self.cur:
             return
         pts = SIZES[self.size]
@@ -169,20 +179,27 @@ class MiniPill:
         if B and not below:
             T += B
         gap = 4 + round(26 * s)                            # espaco a direita do corpo: bracos/notebook nao cobrem a bolinha
-        hs = s * HELPER_F                                  # mini agents: mesmo recorte, menores, pes alinhados
-        hw = round(CROP_W * hs)
-        hstep = hw + round(26 * hs)                        # espaco para os bracos/notebook de cada um
-        more = "+%d" % extra if extra else ""
-        hzone = len(shown) * hstep + (self.font.measure(more) + 6 if more else 0)
+        columns, helper_scale, formation = helper_formation(count)
+        rows = ceil(len(shown) / columns)
+        hs = s * helper_scale
+        hstep = round(200 * hs)                            # folga lateral para objetos e bracos
+        row_step = round(155 * hs)                         # espaço para acessórios acima de cada fileira
+        caption = f"{formation} · {count}" if formation else ""
+        if count > MAX_HELPERS:
+            caption += f" (+{count - MAX_HELPERS})"
+        hzone = max(columns * hstep, self.font.measure(caption) + 6) if shown else 0
         pillw = padx + pw + gap + hzone + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
-        Ht = H + 2 * pady
+        helper_height = rows * row_step + fh + pady if formation else 0
+        Ht = max(H, helper_height) + 2 * pady
         PR = L + pillw                                     # borda direita da pilula
         bw = self.font.measure(speech) + 18 if speech else 0
         W, TH = max(PR, bw + 2), T + Ht + (B if below else 0)
         c.configure(width=W, height=TH)
-        r = Ht // 2
-        c.create_oval(L, T, L + Ht, T + Ht, fill=BG, outline="")
-        c.create_oval(PR - Ht, T, PR, T + Ht, fill=BG, outline="")
+        r = (H + 2 * pady) // 2
+        for left in (L, PR - 2 * r):
+            c.create_oval(left, T, left + 2 * r, T + 2 * r, fill=BG, outline="")
+            c.create_oval(left, T + Ht - 2 * r, left + 2 * r, T + Ht, fill=BG, outline="")
+        c.create_rectangle(L, T + r, PR, T + Ht - r, fill=BG, outline="")
         c.create_rectangle(L + r, T, PR - r, T + Ht, fill=BG, outline="")
         if speech:
             tx = L + padx + pw // 2
@@ -200,18 +217,23 @@ class MiniPill:
         ms.build(L + padx - (CROP_X - spr.vx) * s, T + pady - (CROP_Y - spr.vy) * s, s * spr.vw, layer="pillpet")
         self.ms = ms
         x = L + padx + pw + gap
-        ty = T + Ht / 2
+        ty = T + pady + H / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
         for i, h in enumerate(shown):
-            hspr = self.src.sprite(self.src.helper_sprite(h) if hasattr(self.src, "helper_sprite") else h.get("state") or "thinking")
+            row, col = divmod(i, columns)
+            row_count = min(columns, len(shown) - row * columns)
+            hx = x + (hzone - row_count * hstep) / 2 + col * hstep + (hstep - CROP_W * hs) / 2
+            hy = T + pady + (row + 1) * row_step if formation else bottom
+            hspr = self.src.helper_sprite(h, i)
             hm = self.MiniSprite(scene, hspr, "pillhp%d" % i)
-            hm.build(x - (CROP_X - hspr.vx) * hs, bottom - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
+            hm.idx = i % len(hspr.timeline)
+            hm.build(hx - (CROP_X - hspr.vx) * hs, hy - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
                      layer="pillhelper")
             self.hms.append(hm)
-            x += hstep
-        if more:
-            c.create_text(x, ty, text=more, fill=MUTED, font=self.font, anchor="w")
-            x += self.font.measure(more) + 6
+        if caption:
+            c.create_text(x + hzone / 2, T + pady + rows * row_step + fh / 2 + pady,
+                          text=caption, fill=FG, font=self.font)
+        x += hzone
         for i, (t, col) in enumerate(parts):
             if i:
                 c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")

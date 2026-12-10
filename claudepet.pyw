@@ -195,7 +195,17 @@ def cx_read():
 IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 1}  # o padrao domina
 JOKE_EVERY = (40, 110)  # segundos entre uma piada/fala e outra (so com o mascote parado)
 LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
-HELPER_SPRITE = "laptop"  # mini agents trabalham no notebook
+HELPER_ANIMATIONS = (
+    "laptop", "reading", "writing", "searching-code", "typing", "testing",
+    "thinking", "running-commands", "using-tool", "searching-web", "plan-progress",
+    "directing-helpers", "committing", "waiting-for-you", "server-running", "magic",
+    "juggle", "crystal",
+)
+HELPER_COLORS = (
+    "#FF936D", "#6BD6AE", "#76B9FF", "#EAA2F2", "#FFCD67", "#FF83A0",
+    "#A591FF", "#C1E96C", "#69DBE5", "#E9AC76", "#EBEDFB", "#79AA89",
+    "#F07171", "#7290DD", "#D5A4A2", "#CAB0FF", "#FFE29D", "#63ADB3",
+)
 
 
 SHOW_FLAG = CFG_DIR / "show.flag"
@@ -599,7 +609,7 @@ class Watcher:
             if x["age"] < 900:
                 helpers.extend(self.helpers_for(x["path"], now))
         r = dict(state="idle" if recs else "asleep", action="", project="Claude", tasks=None, sessions=[], busy=False,
-                 helpers=helpers[:8])
+                 helpers=helpers)
         if recs:
             pick = next((x for x in recs if x["st"] in ("busy", "wait")), None) or next((x for x in recs if x["st"] == "done"), None) or recs[0]
             r.update(state=pick["state"], action=pick["action"], project=pick["name"], tasks=pick["tasks"],
@@ -671,9 +681,11 @@ class ClaudeSrc:
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
         return list((self.app.w or {}).get("helpers") or [])
 
-    @staticmethod
-    def helper_sprite(_h):
-        return HELPER_SPRITE
+    def helper_sprite(self, helper, slot):
+        state = helper["state"]
+        name = HELPER_ANIMATIONS[slot] if state == "thinking" else state
+        color = HELPER_COLORS[slot]
+        return self.app.sprite(name, {"#DD775B": color, "#B8613F": color})
 
 
 class CodexSrc:
@@ -765,7 +777,7 @@ class Pet:
     def sprite(self, name, recolor=None):
         if not (ASSETS / (name + ".svg")).exists():
             name = "idle"
-        k = (name, bool(recolor))
+        k = (name, tuple(sorted(recolor.items())) if recolor else ())
         s = self.sprites.get(k)
         if s is None:
             s = self.sprites[k] = Sprite(ASSETS / (name + ".svg"), recolor)
