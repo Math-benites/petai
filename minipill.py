@@ -58,6 +58,7 @@ class MiniPill:
         self.c.pack()
         self.ms, self.cur, self.text, self.drag, self.job = None, None, None, None, None
         self.hms = []
+        self.helper_ids = set()
         self.helper_rotation_started = None
         self.helper_slide_job = None
         self.helper_centers = []
@@ -152,6 +153,11 @@ class MiniPill:
         self.reset_var.set(bool(self.app.cfg.get("pill_reset", True)))
         parts, name = self.parts(), self.sprite_name()
         helpers = self.src.helpers() if hasattr(self.src, "helpers") else []
+        if hasattr(self.src, "finished_helpers"):
+            finished = self.src.finished_helpers() & self.helper_ids
+            if finished:
+                self.launch_flare(finished)
+        self.helper_ids = {h["id"] for h in helpers}
         helpers = sorted(helpers, key=lambda h: h["id"])
         start = 0
         if len(helpers) > VISIBLE_HELPERS:
@@ -168,7 +174,8 @@ class MiniPill:
         queued = len(helpers) - len(shown)
         speech = (self.src.speech() if hasattr(self.src, "speech") else None) or ""
         speech = speech[:70]
-        text = (parts, [(h["id"], h["state"]) for h in shown], start, queued, speech)
+        squad_speech = self.src.squad_speech() if hasattr(self.src, "squad_speech") else None
+        text = (parts, [(h["id"], h["state"]) for h in shown], start, queued, speech, squad_speech)
         if not force and text == self.text and name == self.cur:
             return
         if not force and self.text and queued and self.text[3] and start != self.text[2]:
@@ -209,6 +216,12 @@ class MiniPill:
         hs = s * 0.62
         hstep = round(200 * hs)                            # folga lateral para objetos e bracos
         hzone = len(shown) * hstep
+        queue_label = f"+{queued}" if queued else ""
+        badge_width = min(self.queue_font.measure(queue_label) + 4, hzone / 2) if queued else 0
+        helper_width = hzone - badge_width
+        if queued:
+            hs *= helper_width / hzone
+            hstep = helper_width / len(shown)
         pillw = padx + pw + gap + hzone + sum(widths) + self.font.measure(sep) * (len(parts) - 1) + padx
         Ht = H + 2 * pady
         PR = L + pillw                                     # borda direita da pilula
@@ -238,9 +251,9 @@ class MiniPill:
         ty = T + Ht / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
         self.helper_floor = bottom
-        helper_scene = _Scene(c, self.win, x, T, hzone, bottom - T)
+        helper_scene = _Scene(c, self.win, x, T, helper_width, bottom - T)
         self.helper_centers = []
-        gear_scale = max(1, round(s * 4))
+        gear_scale = min(max(1, round(s * 4)), hstep / 22)
         for i in range(len(shown)):
             hx = x + i * hstep + (hstep - CROP_W * hs) / 2
             slot = start + i
@@ -259,15 +272,23 @@ class MiniPill:
                                    fill=color, width=0, tags="pillhelper")
         x += hzone
         if queued:
-            badge = c.create_text(x - 1, T + 1, text=f"+{queued}", fill=WARN, font=self.queue_font, anchor="ne")
-            c.tag_lower(c.create_rectangle(*c.bbox(badge), fill=BG, outline=""), badge)
-        for i, (t, col) in enumerate(parts):
-            if i:
-                c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")
-                x += self.font.measure(sep)
-            c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
-            c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
-            x += widths[i]
+            c.create_text(x - badge_width / 2, ty, text=queue_label, fill=WARN, font=self.queue_font)
+        if squad_speech:
+            space = PR - padx - x
+            if self.font.measure(squad_speech) > space:
+                shortened = squad_speech
+                while shortened and self.font.measure(shortened + "…") > space:
+                    shortened = shortened[:-1]
+                squad_speech = shortened.rstrip() + "…"
+            c.create_text(x, ty, text=squad_speech, fill=FG, font=self.font, anchor="w")
+        else:
+            for i, (t, col) in enumerate(parts):
+                if i:
+                    c.create_text(x, ty, text=sep, fill=MUTED, font=self.font, anchor="w")
+                    x += self.font.measure(sep)
+                c.create_oval(x, ty - dot / 2, x + dot, ty + dot / 2, fill=col, outline="")
+                c.create_text(x + dot + 5, ty, text=t, fill=FG, font=self.font, anchor="w")
+                x += widths[i]
         self.vis = (L, T, PR, T + Ht)
         self.win.geometry("%dx%d+%d+%d" % ((W, TH) + self.at()))
         self.win.update_idletasks()

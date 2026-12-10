@@ -1,4 +1,4 @@
-"""Gera as animacoes de idle (pixel-art) em pet-assets/: magic, juggle, crystal.
+"""Gera animações de idle e de subagentes em pixel art em pet-assets/.
 
     python tools/build_idle_animations.py
 
@@ -228,6 +228,44 @@ def crystal():
     return F
 
 
+def salute():
+    frames = []
+    for arm_pose, eyes, duration in (
+        ("down", "open", 440), ("mid", "open", 100), ("in", "happy", 650),
+        ("in", "closed", 120), ("mid", "open", 100), ("down", "open", 360),
+    ):
+        g = blank()
+        body(g, eyes=eyes, right=arm_pose)
+        frames.append((g, duration))
+    return frames
+
+
+def rally():
+    frames = []
+    for lift, duration in ((0, 430), (1, 130), (3, 180), (1, 120), (0, 130), (2, 190), (0, 470)):
+        g = blank()
+        pose = blank()
+        body(pose, eyes="happy" if lift else "open", left="up" if lift else "down",
+             right="up" if lift else "down")
+        for row in range(lift, NR):
+            g[row - lift] = pose[row]
+        frames.append((g, duration))
+    return frames
+
+
+def lookout():
+    frames = []
+    for direction, duration in ((0, 380), (-1, 420), (0, 120), (1, 420), (0, 130), (0, 430)):
+        g = blank()
+        body(g, eyes="closed", left="in" if direction < 0 else "down",
+             right="in" if direction > 0 else "down")
+        for eye_x in (11, 21):
+            rect(g, eye_x, 34, 2, 1, "O")
+            rect(g, eye_x + direction, 33, 2, 2, "K")
+        frames.append((g, duration))
+    return frames
+
+
 # ---------------------------------------------------------------- escrita do SVG
 def rects(g):
     runs = []
@@ -301,6 +339,9 @@ def main():
     write("magic", "Puts on a top hat, taps it with a wand and pulls out a rabbit.", magic())
     write("juggle", "Juggles three balls and drops them with a shrug.", juggle())
     write("crystal", "Plays fortune teller with a turban and a glowing crystal ball.", crystal())
+    write("helper-salute", "Raises one arm in a salute.", salute())
+    write("helper-rally", "Bounces twice with both arms raised.", rally())
+    write("helper-lookout", "Scans to the left and right.", lookout())
 
 
 if __name__ == "__main__":

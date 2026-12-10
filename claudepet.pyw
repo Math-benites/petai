@@ -133,6 +133,63 @@ def cx_turn_activity(now):
     return ("done", rows[-1][0]) if rows else (None, 0)
 
 
+def cx_rollout_tail(path):
+    try:
+        with Path(path).open("rb") as fh:
+            fh.seek(0, 2)
+            fh.seek(max(0, fh.tell() - 262144))
+            return fh.read().decode("utf-8", "ignore").splitlines()
+    except OSError:
+        return []
+
+
+def cx_rollout_turn(lines):
+    states = {"task_started": "working", "task_complete": "done", "turn_aborted": "idle"}
+    for line in reversed(lines):
+        if not any(name in line for name in states):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "event_msg":
+            state = states.get((event.get("payload") or {}).get("type"))
+            if state:
+                return state, event.get("timestamp")
+    return None, None
+
+
+def cx_helpers(now):
+    """Vínculos do SQLite identificam os subagentes; o rollout indica o estado do turno."""
+    helpers, finished = [], set()
+    dbs = sorted(CODEX_DIR.glob("state_*.sqlite"), key=lambda p: p.name, reverse=True)
+    if not dbs:
+        return helpers, finished
+    cutoff = int(now) - 1800
+    try:
+        con = sqlite3.connect(dbs[0].resolve().as_uri() + "?mode=ro", uri=True, timeout=0.25)
+        try:
+            rows = con.execute("""
+                SELECT child.id, child.rollout_path, edge.status, child.archived
+                FROM thread_spawn_edges AS edge
+                JOIN threads AS child ON child.id = edge.child_thread_id
+                WHERE CASE WHEN child.updated_at > 100000000000
+                           THEN child.updated_at / 1000 ELSE child.updated_at END >= ?
+            """, (cutoff,)).fetchall()
+        finally:
+            con.close()
+    except (OSError, sqlite3.Error, ValueError):
+        return helpers, finished
+
+    for agent, path, status, archived in rows:
+        state, _ = cx_rollout_turn(cx_rollout_tail(path))
+        if state == "done":
+            finished.add(agent)
+        elif state == "working" and status == "open" and not archived:
+            helpers.append(dict(id=agent, state="thinking"))
+    return helpers, finished
+
+
 def cx_read():
     """Ultimo limite do Codex gravado nos rollouts (evento token_count -> rate_limits). Retorna dict ou None."""
     if not codex_logged_in():
@@ -144,35 +201,20 @@ def cx_read():
         mt = db
     now = time.time()
     state, state_at = cx_turn_activity(now)
-    res = {"p": None, "s": None, "mtime": mt, "state": state, "state_at": state_at}
+    helpers, finished = cx_helpers(now)
+    res = {"p": None, "s": None, "mtime": mt, "state": state, "state_at": state_at,
+           "helpers": helpers, "helpers_finished": finished}
     for index, (file_time, f) in enumerate(files):
-        try:
-            with open(f, "rb") as fh:
-                fh.seek(0, 2)
-                size = fh.tell()
-                fh.seek(max(0, size - 262144))
-                lines = fh.read().decode("utf-8", "ignore").splitlines()
-        except OSError:
-            continue
+        lines = cx_rollout_tail(f)
         if index == 0 and state != "working" and now - file_time < 300 and file_time > state_at:
-            states = {"task_started": "working", "task_complete": "done", "turn_aborted": "idle"}
-            for ln in reversed(lines):
-                if not any(name in ln for name in states):
-                    continue
+            state, ts = cx_rollout_turn(lines)
+            if state:
                 try:
-                    event = json.loads(ln)
-                except ValueError:
-                    continue
-                if event.get("type") == "event_msg":
-                    state = states.get((event.get("payload") or {}).get("type"))
-                    if state:
-                        try:
-                            event_time = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00")).timestamp()
-                        except (KeyError, TypeError, ValueError, AttributeError):
-                            event_time = file_time
-                        if event_time > state_at and now - event_time < 300:
-                            res.update(state=state, state_at=event_time)
-                        break
+                    event_time = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+                except (TypeError, ValueError, AttributeError):
+                    event_time = file_time
+                if event_time > state_at and now - event_time < 300:
+                    res.update(state=state, state_at=event_time)
         for ln in reversed(lines):
             if '"rate_limits"' not in ln:
                 continue
@@ -196,7 +238,8 @@ IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 
 JOKE_EVERY = (40, 110)  # segundos entre uma piada/fala e outra (so com o mascote parado)
 LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
 HELPER_ANIMATIONS = (
-    "idle-breathe", "idle-look-around", "walking", "idle", "thinking",
+    "helper-salute", "helper-rally", "helper-lookout", "walking",
+    "idle-breathe", "idle-look-around", "thinking", "idle",
 )
 HELPER_COLORS = (
     "#FF936D", "#6BD6AE", "#76B9FF", "#EAA2F2", "#FFCD67", "#FF83A0",
@@ -681,14 +724,15 @@ class ClaudeSrc:
     def speech(self):
         return self.app.joke_text("claude")
 
+    def squad_speech(self):
+        return self.app.squad_joke_text("claude")
+
     def helpers(self):
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
         return list((self.app.w or {}).get("helpers") or [])
 
     def helper_sprite(self, slot):
-        name = HELPER_ANIMATIONS[slot % len(HELPER_ANIMATIONS)]
-        color = HELPER_COLORS[slot % len(HELPER_COLORS)]
-        return self.app.sprite(name, {"#DD775B": color, "#B8613F": color})
+        return self.app.helper_sprite(slot)
 
 
 class CodexSrc:
@@ -711,7 +755,16 @@ class CodexSrc:
         return self.app.sprite(name, CX_RECOLOR)
 
     def helpers(self):
-        return []
+        return (self.app.codex or {}).get("helpers", [])
+
+    def finished_helpers(self):
+        return (self.app.codex or {}).get("helpers_finished", set())
+
+    def helper_sprite(self, slot):
+        return self.app.helper_sprite(slot)
+
+    def squad_speech(self):
+        return self.app.squad_joke_text("codex")
 
 
 class Pet:
@@ -746,6 +799,7 @@ class Pet:
         self.w = self.watcher.result
         self.idle_name, self.idle_until, self.laptop_ok = "idle", 0.0, 0.0
         self.joke, self.next_joke = None, time.time() + 20   # joke: {"steps": [(quem, texto, anim)], "i", "until"}
+        self.squad_jokes = {}
         self.claude_on = self.claude_on_new = claude_logged_in()
         self.codex_on = self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_busy, self.cx_read_at = None, False, 0.0
@@ -785,6 +839,11 @@ class Pet:
         if s is None:
             s = self.sprites[k] = Sprite(ASSETS / (name + ".svg"), recolor)
         return s
+
+    def helper_sprite(self, slot):
+        name = HELPER_ANIMATIONS[slot % len(HELPER_ANIMATIONS)]
+        color = HELPER_COLORS[slot % len(HELPER_COLORS)]
+        return self.sprite(name, {"#DD775B": color, "#B8613F": color})
 
     def save(self):
         try:
@@ -1048,11 +1107,12 @@ class Pet:
     def awake(self, key):
         """Acordado = em atividade recente e parado (sem trabalho em andamento). Dormindo, ele nao fala."""
         if key == "claude":
-            return bool(self.claude_on and self.w.get("state") == "idle" and not self.limit_claude())
+            return bool(self.claude_on and self.w.get("state") == "idle" and not self.w.get("helpers")
+                        and not self.limit_claude())
         cx = self.codex or {}
         m = cx.get("mtime")
         return bool(self.codex_on and "codex" in self.pills and self.cx_state() in ("idle", "done") and not self.codex_limit()
-                    and m and time.time() - m < 600)
+                    and not cx.get("helpers") and m and time.time() - m < 600)
 
     def joke_step(self, now, key):
         """Animacao de 'key' no passo atual da piada/fala (None = nenhuma). A pilula mostra o texto num balao (joke_text).
@@ -1093,8 +1153,25 @@ class Pet:
         who, text, _an = j["steps"][j["i"]]
         return text if who == key and self.awake(key) else None
 
+    def squad_joke_text(self, key):
+        state = self.w if key == "claude" else (self.codex or {})
+        limited = self.limit_claude if key == "claude" else self.codex_limit
+        if not self.cfg.get("gags", True) or not state.get("helpers") or limited():
+            self.squad_jokes.pop(key, None)
+            return None
+        now = time.monotonic()
+        text, until, next_at = self.squad_jokes.get(key, (None, 0, 0))
+        if now >= next_at:
+            quips = i18n.squad_quips()
+            options = [quip for quip in quips if quip != text] or quips
+            text = random.choice(options) if options else None
+            until = now + 4.5
+            self.squad_jokes[key] = (text, until, now + random.uniform(*JOKE_EVERY))
+        return text if now < until else None
+
     def tell_joke(self):
         self.joke, self.next_joke = None, 0.0
+        self.squad_jokes.clear()
 
     def cx_state(self):
         cx = self.codex or {}

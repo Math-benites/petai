@@ -5,6 +5,7 @@ locales/pt.py define:
     JOKES_DUO    dialogos Claude <-> Codex   [[(papel, texto, animacao), ...], ...]
     JOKES_SOLO   o mascote falando com o usuario [[(texto, animacao), ...], ...]
     QUIPS        comentarios curtos aleatorios
+    SQUAD_QUIPS  comentarios enquanto há subagentes ativos
     MEET_QUIPS   cumprimentos quando os dois mascotes se encontram
 """
 import importlib
@@ -58,6 +59,10 @@ def jokes_solo():
 
 def quips():
     return _lst("QUIPS")
+
+
+def squad_quips():
+    return _lst("SQUAD_QUIPS")
 
 
 def meet_quips():

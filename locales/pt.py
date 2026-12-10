@@ -165,6 +165,17 @@ QUIPS = [
     'Quanto token ainda temos?',
     'Nada de force push hoje.',
 ]
+SQUAD_QUIPS = [
+    'Missão: achar o bug.',
+    'Backup é reforço.',
+    'Bug avistado!',
+    'Cadê o café da tropa?',
+    'O tanque é de café.',
+    'Deploy? Pede reforço.',
+    'Meu pelotão compila.',
+    'O bug pediu trégua.',
+]
+
 MEET_QUIPS = [
     'Oi, Codex!',
     'E aí, parceiro!',
