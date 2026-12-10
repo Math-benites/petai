@@ -665,7 +665,7 @@ class ClaudeSrc:
         return self.app.sprite(name)
 
     def speech(self):
-        return self.app.joke_text()
+        return self.app.joke_text("claude")
 
     def helpers(self):
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
@@ -689,6 +689,9 @@ class CodexSrc:
     def sprite_name(self):
         return self.app.codex_sprite_name()
 
+    def speech(self):
+        return self.app.joke_text("codex")
+
     def sprite(self, name):
         return self.app.sprite(name, CX_RECOLOR)
 
@@ -706,7 +709,7 @@ class Pet:
             self.cfg.update(json.loads(CFG.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             pass
-        i18n.set_lang(self.cfg.get("lang") or i18n.detect())
+        i18n.set_lang()
         self.root = tk.Tk()
         self.root.withdraw()  # a janela raiz nunca aparece: so as pilulas
         self.sw, self.sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -727,7 +730,7 @@ class Pet:
         self.update_busy = False
         self.w = self.watcher.result
         self.idle_name, self.idle_until, self.laptop_ok = "idle", 0.0, 0.0
-        self.joke, self.next_joke = None, time.time() + 20
+        self.joke, self.next_joke = None, time.time() + 20   # joke: {"steps": [(quem, texto, anim)], "i", "until"}
         self.claude_on = self.claude_on_new = claude_logged_in()
         self.codex_on = self.codex_on_new = bool(self.cfg.get("codex", True)) and codex_logged_in()
         self.codex, self.cx_busy, self.cx_read_at = None, False, 0.0
@@ -814,10 +817,6 @@ class Pet:
         menu.add_command(label=tr("m.rollback"), command=self.rollback_update)
         menu.add_command(label=tr("m.version", self.version), state="disabled")
         menu.add_separator()
-        lm = tk.Menu(menu, tearoff=0)  # idioma: reinicia o app para recriar todos os textos
-        for code, name in i18n.LANGS:
-            lm.add_command(label=("✓ " if code == i18n.lang() else "    ") + name, command=lambda c=code: self.set_language(c))
-        menu.add_cascade(label=tr("m.language"), menu=lm)
         menu.add_command(label=tr("m.minimize"), command=self.hide_to_tray)
         menu.add_command(label=tr("m.quit"), command=self.quit)
 
@@ -913,13 +912,6 @@ class Pet:
         else:
             self.hide_to_tray()
 
-    def set_language(self, code):
-        if code == i18n.lang():
-            return
-        self.cfg["lang"] = code
-        self.save()
-        self.restart_app()
-
     def update_tray_tip(self):
         if not self.tray:
             return
@@ -1003,7 +995,7 @@ class Pet:
         s = self.w.get("state", "asleep")
         if s == "idle":
             now = time.time()
-            anim = self.joke_step(now)
+            anim = self.joke_step(now, "claude")
             if anim:
                 self.idle_until = 0.0
                 return anim
@@ -1024,38 +1016,67 @@ class Pet:
                 self.idle_until = now + self.sprite(self.idle_name).duration * loops
             return self.idle_name
         self.idle_until = 0.0
-        self.joke = None
+        if self.joke and any(st[0] == "claude" for st in self.joke["steps"]):
+            self.joke = None   # Claude ocupado: a piada em que ele fala acaba
         return s
+
+    def gag_anim(self, a):
+        """Nome do sprite de uma fala: o proprio nome (magic, juggle...) ou gag-<nome>; senao idle."""
+        for n in (a, "gag-" + a):
+            if (ASSETS / (n + ".svg")).exists():
+                return n
+        return "idle"
 
     def step_secs(self, anim):
         return min(max(self.sprite(anim).duration, 4.5), 9.0)
 
-    def joke_step(self, now):
-        """Animacao do passo atual da piada/fala (None = nenhuma). A pilula mostra o texto em um balao (joke_text)."""
+    def awake(self, key):
+        """Acordado = em atividade recente e parado (sem trabalho em andamento). Dormindo, ele nao fala."""
+        if key == "claude":
+            return bool(self.claude_on and self.w.get("state") == "idle" and not self.limit_claude())
+        cx = self.codex or {}
+        m = cx.get("mtime")
+        return bool(self.codex_on and "codex" in self.pills and self.cx_state() in ("idle", "done") and not self.codex_limit()
+                    and m and time.time() - m < 600)
+
+    def joke_step(self, now, key):
+        """Animacao de 'key' no passo atual da piada/fala (None = nenhuma). A pilula mostra o texto num balao (joke_text).
+        Piada solo: so quem esta acordado. Dueto Claude x Codex: so quando os dois estao acordados."""
         j = self.joke
         if j:
+            if not all(self.awake(k) for k in {st[0] for st in j["steps"]}):  # alguem dormiu ou foi trabalhar: acabou
+                self.joke, self.next_joke = None, now + random.uniform(*JOKE_EVERY)
+                return None
             if now >= j["until"]:
                 j["i"] += 1
                 if j["i"] >= len(j["steps"]):
                     self.joke, self.next_joke = None, now + random.uniform(*JOKE_EVERY)
                     return None
-                j["until"] = now + self.step_secs(j["steps"][j["i"]][1])
-            return j["steps"][j["i"]][1]
-        if not self.cfg.get("gags", True) or now < self.next_joke:
+                j["until"] = now + self.step_secs(self.gag_anim(j["steps"][j["i"]][2]))
+            who, _text, anim = j["steps"][j["i"]]
+            return self.gag_anim(anim) if who == key else None
+        if not self.cfg.get("gags", True) or now < self.next_joke or not self.awake(key):
             return None
-        jokes, quips = i18n.jokes_solo(), i18n.quips()
-        if jokes and (random.random() < 0.75 or not quips):
-            steps = list(random.choice(jokes))
+        duos, jokes, quips = i18n.jokes_duo(), i18n.jokes_solo(), i18n.quips()
+        if duos and self.awake("claude") and self.awake("codex") and random.random() < 0.5:
+            a, b = random.sample(["claude", "codex"], 2)
+            roles = {"A": a, "B": b}
+            steps = [(roles.get(r, r), txt, an) for r, txt, an in random.choice(duos)]
+        elif jokes and (random.random() < 0.75 or not quips):
+            steps = [(key, txt, an) for txt, an in random.choice(jokes)]
         elif quips:
-            steps = [(random.choice(quips), random.choice(["idle-look-around", "greeting"]))]
+            steps = [(key, random.choice(quips), random.choice(["idle-look-around", "greeting"]))]
         else:
             return None
-        self.joke = dict(steps=steps, i=0, until=now + self.step_secs(steps[0][1]))
-        return steps[0][1]
+        self.joke = dict(steps=steps, i=0, until=now + self.step_secs(self.gag_anim(steps[0][2])))
+        return self.gag_anim(steps[0][2]) if steps[0][0] == key else None
 
-    def joke_text(self):
+    def joke_text(self, key):
         j = self.joke
-        return j["steps"][j["i"]][0] if j and self.w.get("state") == "idle" else None
+        if not j or j["i"] >= len(j["steps"]):
+            return None
+        who, text, _an = j["steps"][j["i"]]
+        return text if who == key and self.awake(key) else None
 
     def tell_joke(self):
         self.joke, self.next_joke = None, 0.0
@@ -1085,7 +1106,9 @@ class Pet:
         if st == "done" and time.time() - cx.get("state_at", 0) < 10:
             return "done"
         m = cx.get("mtime")
-        return "idle" if (m and time.time() - m < 600) else "asleep"
+        if m and time.time() - m < 600:
+            return self.joke_step(time.time(), "codex") or "idle"
+        return "asleep"
 
     # ---------- uso ----------
     def claude_segments(self):

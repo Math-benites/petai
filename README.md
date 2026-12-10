@@ -34,7 +34,7 @@ Requires Windows 10/11 and Python 3 with tkinter. Without Python, `Instalar.cmd`
 
 ## Use
 
-- Drag a pill to move it (each one remembers its place). Right-click: size (tiny / small / medium), reset times on/off (shows `5h: 37% | W: 63%` instead), refresh, show Codex, language, updates, minimize to tray, quit.
+- Drag a pill to move it (each one remembers its place). Right-click: size (tiny / small / medium), reset times on/off (shows `5h: 37% | W: 63%` instead), refresh, tell a joke, jokes on/off, show Codex, updates, minimize to tray, quit.
 - The tray icon hides/shows the pills; only one instance runs at a time. Settings live in `%APPDATA%\ClaudeBar\`.
 - Languages: picked from Windows, changeable in the menu (English, Português, Español, Français, Deutsch, 简体中文, 日本語, Русский).
 

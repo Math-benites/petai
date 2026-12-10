@@ -11,26 +11,26 @@ S = {
     "act.read": "Lendo %s", "act.edit": "Editando %s", "act.write": "Escrevendo %s", "act.grep": "Buscando: %s",
     "act.websearch": "Pesquisando: %s", "act.fetch": "Abrindo %s", "act.fetch_page": "página", "act.task": "Delegando: %s",
     "act.plan": "Atualizando o plano", "act.ask": "Esperando sua resposta", "act.helper": "Ajudante",
-    "m.mode": "Alternar barra / cartão", "m.panel": "Painel de uso (clique no uso)",
-    "m.reset_size": "Restaurar tamanho da barra (arraste as bordas direita/inferior)", "m.compact": "Modo compacto",
-    "m.preview_day": "Prévia do dia (sol passando)", "m.joke": "Tocar uma piada", "m.refresh": "Atualizar uso agora",
-    "m.codex": "Mostrar uso do Codex (se logado)", "m.calibrate": "Calibrar com % reais...",
-    "m.topmost": "Sempre no topo", "m.gags": "Piadas e falas aleatórias", "m.fx": "Efeitos visuais",
-    "m.weather": "Clima real na cena (usa localização aproximada)", "m.weather_preview": "Prévia do clima",
-    "m.weather_loc": "Definir local do clima...", "m.autoupdate": "Atualizações automáticas",
-    "m.env": "Cenário (lugar)",
-    "env.auto": "Automático (pela localização)",
-    "env.rural": "Zona rural",
-    "env.town": "Cidade pequena",
-    "env.city": "Capital / cidade grande",
-    "env.sea_auto": "Mar: automático",
-    "env.sea_yes": "Perto do mar",
-    "env.sea_no": "Sem mar",
+    
+    
+    "m.joke": "Tocar uma piada", "m.refresh": "Atualizar uso agora",
+    "m.codex": "Mostrar uso do Codex (se logado)", 
+    "m.topmost": "Sempre no topo", "m.gags": "Piadas e falas aleatórias", 
+    
+    "m.autoupdate": "Atualizações automáticas",
+    
+    
+    
+    
+    
+    
+    
+    
     "m.check_update": "Verificar atualizações agora", "m.rollback": "Reverter última atualização", "m.version": "PETAI v%s",
-    "m.pill": "Mini pill", "pill.size": "Tamanho da pílula", "pill.xs": "Mínimo", "pill.s": "Pequeno", "pill.m": "Médio", "pill.reset": "Mostrar horas de reset (hora da sessão, tempo da semana)", "pill.back": "Voltar para a barra", "m.quit": "Sair",
-    "m.minimize": "Minimizar para a bandeja", "m.language": "Idioma",
-    "wx.live": "Ao vivo (local)", "wx.clear": "Limpo", "wx.partly": "Parcialmente nublado", "wx.cloudy": "Nublado",
-    "wx.fog": "Neblina", "wx.rain": "Chuva", "wx.snow": "Neve", "wx.storm": "Tempestade",
+    "m.pill": "Mini pill", "pill.size": "Tamanho da pílula", "pill.xs": "Mínimo", "pill.s": "Pequeno", "pill.m": "Médio", "pill.reset": "Mostrar horas de reset (hora da sessão, tempo da semana)", "m.quit": "Sair",
+    "m.minimize": "Minimizar para a bandeja", 
+    
+    
     "tray.show": "Mostrar", "tray.hide": "Ocultar", "tray.autostart": "Iniciar com o Windows",
     "tray.update": "Verificar atualizações (v%s)", "tray.quit": "Sair",
     "upd.updated": "Atualizado para v%s",
@@ -42,8 +42,8 @@ S = {
     "upd.none": "Não há atualização anterior para reverter.",
     "cal.title": "Calibrar", "cal.p5": "% usado da sessão atual (0 = pular):",
     "cal.p7": "% usado dos limites semanais (0 = pular):",
-    "wxloc.title": "Local do clima",
-    "wxloc.ask": "Latitude,longitude (ex.: -23.5,-46.6).\nVazio = automático pelo IP:",
+    
+    
     "u.session5": "Sessão (5h)", "u.week7": "Semana (7d)", "u.session": "Sessão atual", "u.limits": "Limites semanais",
     "u.all_models": "Todos os modelos", "u.sonnet_only": "Somente Sonnet", "u.opus_only": "Somente Opus", "u.apps": "Apps conectados",
     "u.used": "%.0f%% usado", "u.used_est": "%.0f%%~ usado", "u.no_active": "Sem sessão ativa",
@@ -75,24 +75,24 @@ S = {
     "q.wizard1": "Modo mago: ON!",
     "q.wizard2": "Ops. Era só um console.log.",
     "limit.sign": "VOLTO LOGO",
-    "m.shop": "Loja (chapéus e itens)...",
-    "m.pile": "Mostrar moedas no cenário",
-    "shop.title": "Loja do PETAI",
-    "shop.coins": "Token-coins: %d",
-    "shop.buy": "Comprar",
-    "shop.equip": "Vestir",
-    "shop.unequip": "Tirar",
-    "shop.need": "Faltam %d",
-    "shop.hint": "1 token-coin a cada 100% da sessão de 5h usada (somado entre os resets).",
-    "item.sombrero": "Sombrero mexicano",
-    "item.tophat": "Cartola",
-    "item.wizard": "Chapéu de mago",
-    "item.crown": "Coroa",
-    "item.cap": "Boné",
-    "item.shades": "Óculos escuros",
-    "item.mustache": "Bigode",
-    "item.bowtie": "Gravata borboleta",
-    "item.headphones": "Fones de ouvido",
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     "limit.status": "Tirando férias rápidas · volto em breve",
     "limit.by": "por %s",
     "q.limit1": "100%... exausto. Volto logo.",
@@ -113,17 +113,17 @@ S = {
     "s.welcome3": "Requisitos: Windows 10/11 e Python 3 (já detectado: %s).",
     "s.opts": "Local e opções", "s.browse": "Procurar...", "s.opt_start": "Atalho no Menu Iniciar",
     "s.opt_desktop": "Atalho na Área de Trabalho", "s.opt_auto": "Iniciar com o Windows (recomendado)",
-    "s.devmode_msg": "O Windows exige o Modo de Desenvolvedor para registrar o widget. As Configurações vão abrir agora: ligue \"Modo de Desenvolvedor\" (Configurações > Sistema > Para desenvolvedores). O instalador continua sozinho depois que você ligar.",
-    "s.widget_note": "O widget exige Windows 11 e Modo de Desenvolvedor. O instalador abre essa tela e pede para você ligar. O SDK do .NET (~280 MB) é baixado se faltar.",
-    "s.done_widget": "Widget: vá em Configurações > Personalização > Tela de bloqueio > Widgets (ou Win+W > +) e adicione PETAI - CLAUDE / PETAI - CODEX. Se não aparecer, saia e entre de novo no Windows. Deixe o PETAI aberto.",
-    "s.opt_widget": "Widget da tela de bloqueio (Windows 11; baixa o .NET e o Pillow se faltarem, pede para ativar o Modo de Desenvolvedor)",
-    "s.sum_widget": "Widget da tela de bloqueio: %s", "s.log_widget": "Instalando o widget da tela de bloqueio (pode baixar o SDK do .NET)...",
-    "s.log_widget_ok": "Widget da tela de bloqueio registrado", "s.log_widget_fail": "Widget não instalado (o app está ok). Rode windows-widget/Install.ps1 depois.",
-    "s.opt_weather": "Clima real na cena (usa localização aproximada pelo IP)",
-    "s.look": "Aparência:", "s.look_bar": "Barra no topo da tela", "s.look_card": "Cartão no canto",
+    
+    
+    
+    
+    
+    
+    
+    
     "s.ready": "Pronto para instalar", "s.sum_dir": "Pasta: %s",
     "s.sum_shortcuts": "Menu Iniciar: %(a)s    Área de Trabalho: %(b)s", "s.sum_auto": "Iniciar com o Windows: %s",
-    "s.sum_weather": "Clima real: %(a)s    Aparência: %(b)s", "s.yes": "sim", "s.no": "não", "s.bar": "barra", "s.card": "cartão",
+    "s.yes": "sim", "s.no": "não", 
     "s.close_note": "Se o %s já estiver aberto, ele será fechado para atualizar os arquivos.",
     "s.installing": "Instalando...", "s.done": "Instalação concluída", "s.done_body": "O %(app)s foi instalado em:\n%(dir)s",
     "s.done_tip": "Dica: clique no botão – da barra para minimizar para a bandeja; o botão direito no ícone da bandeja "
@@ -139,56 +139,136 @@ S = {
     "s.log_reg": "Registrado em Aplicativos instalados (desinstalação)", "s.log_un_closing": "Fechando o %s...", "s.log_un": "Desinstalado.",
     "s.desc": "Barra de uso do Claude e do Codex com mascote", "s.desc_un": "Desinstalar o %s",
 }
-
-QUIPS = ["*se espreguiça*", "Pronto quando você estiver", "Bom dia pra programar", "Hmm...", "Algum bug hoje?",
-         "Hora do lanche?", "Ainda aqui!", "Testes passam? Provavelmente."]
-MEET_QUIPS = ["Oi, Codex!", "E aí, parceiro!", "Codex, bora?", "Trocando ideia com o Codex"]
-
-JOKES_DUO = [
-    [("A", "Qual o café favorito do dev?", "coffee"), ("B", "Java. Sem açúcar, só com bugs.", "coffee")],
-    [("A", "Deploy na sexta às 18h, o que acha?", "deploy"), ("B", "Acho que o fim de semana já era.", "deploy")],
-    [("A", "Meu código funcionou de primeira!", "dance"), ("B", "Suspeito. Roda de novo pra confirmar.", "hallucinate")],
-    [("A", "Qual a diferença entre bug e feature?", "prompt"), ("B", "A documentação.", "dance")],
-    [("A", "Quanto contexto você ainda tem?", "context"), ("B", "Tinha uma resposta... esqueci qual.", "context")],
-    [("A", "Conta quantos tokens eu gastei hoje.", "tokens"), ("B", "Perdi a conta no décimo milhão.", "tokens")],
-    [("A", "Esse teste falha só às vezes.", "buffering"), ("B", "Então é um teste de paciência.", "buffering")],
-    [("A", "Você alucina?", "hallucinate"), ("B", "Jamais. Aquela biblioteca existe, juro.", "hallucinate")],
-    [("A", "git push --force, posso?", "deploy"), ("B", "Pode, se quiser perder amigos.", "robot")],
-    [("A", "Revisei seu PR: 400 comentários.", "prompt"), ("B", "Valeu! Respondo todos... amanhã.", "nap")],
-    [("A", "Quem escreveu esse código horrível?", "hallucinate"), ("B", "Você, três meses atrás.", "dance")],
-    [("A", "O que o loop infinito disse?", "buffering"), ("B", "Já te conto. Já te conto. Já te...", "buffering")],
-    [("A", "Fiz backup do backup do backup.", "robot"), ("B", "E testou o restore? Nunca, né?", "hallucinate")],
-    [("A", "Pausa pro café?", "coffee"), ("B", "Só se for o quinto.", "coffee")],
-    [("A", "Documentei o código inteiro.", "prompt"), ("B", "Cadê o 'TODO: arrumar depois'?", "hallucinate")],
-    [("claude", "Codex, por que você é todo preto?", "robot"), ("codex", "Luto pelos bugs que eu criei.", "nap"),
-     ("claude", "E os olhos azuis?", "hallucinate"), ("codex", "Esperança de que o teste passe.", "dance")],
-    [("codex", "Claude, quem gasta menos token hoje?", "tokens"), ("claude", "Eu. Você refatora até a cafeteira.", "coffee")],
-    [("claude", "Codex, aprova meu PR e eu aprovo o seu.", "prompt"), ("codex", "Fechado. Revisão cruzada sem ler.", "dance"),
-     ("claude", "Ética impecável.", "robot")],
-    [("codex", "Claude, seu limite semanal já acabou?", "context"), ("claude", "Nem olho. E o seu, Codex?", "nap"),
-     ("codex", "Eu olho e choro.", "buffering")],
-    [("claude", "Codex, escreve um teste pra isso.", "prompt"), ("codex", "Escrevi. Passou. Não testa nada.", "hallucinate")],
-    [("codex", "Claude, por que você é laranja?", "robot"), ("claude", "Pra ninguém me perder no terminal.", "dance")],
+QUIPS = [
+    '*se espreguiça*',
+    'Pronto quando você estiver',
+    'Bom dia pra programar',
+    'Hmm...',
+    'Algum bug hoje?',
+    'Hora do lanche?',
+    'Ainda aqui!',
+    'Testes passam? Provavelmente.',
+    'Quem commitou isso? Ah, fui eu.',
+    'Já salvou? Salva aí.',
+    'Hoje o café está forte.',
+    '*checa os logs*',
+    'git status, por favor.',
+    'Funciona na minha pill.',
+    'Esqueci o que ia dizer. Contexto.',
+    'Pausa pra hidratar.',
+    'Será que compila?',
+    'Só mais um teste...',
+    'Estou de olho nesse bug.',
+    'Respira. É só código.',
+    'Alguém falou em deploy?',
+    '*ajeita os óculos*',
+    'Quanto token ainda temos?',
+    'Nada de force push hoje.',
 ]
+MEET_QUIPS = [
+    'Oi, Codex!',
+    'E aí, parceiro!',
+    'Codex, bora?',
+    'Trocando ideia com o Codex',
+    'E aí, Codex! Quem gasta menos?',
+    'Codex! Bora revisar o PR?',
+    'Oi, Codex. Trouxe café.',
+    'Codex, esse bug é seu?',
+]
+
+# Dialogos: (papel, texto, animacao). Papeis A/B sorteiam Claude/Codex; 'claude'/'codex' sao fixos.
+# Animacoes: coffee, deploy, dance, buffering, hallucinate, tokens, context, prompt, robot, nap (gag-*), magic, juggle, crystal.
+JOKES_DUO = [
+    [('A', 'Qual o café favorito do dev?', 'coffee'), ('B', 'Java. Sem açúcar, só com bugs.', 'coffee')],
+    [('A', 'Deploy na sexta às 18h, o que acha?', 'deploy'), ('B', 'Acho que o fim de semana já era.', 'deploy')],
+    [('A', 'Meu código funcionou de primeira!', 'dance'), ('B', 'Suspeito. Roda de novo pra confirmar.', 'hallucinate')],
+    [('A', 'Qual a diferença entre bug e feature?', 'prompt'), ('B', 'A documentação.', 'dance')],
+    [('A', 'Quanto contexto você ainda tem?', 'context'), ('B', 'Tinha uma resposta... esqueci qual.', 'context')],
+    [('A', 'Conta quantos tokens eu gastei hoje.', 'tokens'), ('B', 'Perdi a conta no décimo milhão.', 'tokens')],
+    [('A', 'Esse teste falha só às vezes.', 'buffering'), ('B', 'Então é um teste de paciência.', 'buffering')],
+    [('A', 'Você alucina?', 'hallucinate'), ('B', 'Jamais. Aquela biblioteca existe, juro.', 'hallucinate')],
+    [('A', 'git push --force, posso?', 'deploy'), ('B', 'Pode, se quiser perder amigos.', 'robot')],
+    [('A', 'Revisei seu PR: 400 comentários.', 'prompt'), ('B', 'Valeu! Respondo todos... amanhã.', 'nap')],
+    [('A', 'Quem escreveu esse código horrível?', 'hallucinate'), ('B', 'Você, três meses atrás.', 'dance')],
+    [('A', 'O que o loop infinito disse?', 'buffering'), ('B', 'Já te conto. Já te conto. Já te...', 'buffering')],
+    [('A', 'Fiz backup do backup do backup.', 'robot'), ('B', 'E testou o restore? Nunca, né?', 'hallucinate')],
+    [('A', 'Pausa pro café?', 'coffee'), ('B', 'Só se for o quinto.', 'coffee')],
+    [('A', 'Documentei o código inteiro.', 'prompt'), ('B', "Cadê o 'TODO: arrumar depois'?", 'hallucinate')],
+    [('claude', 'Codex, por que você é todo preto?', 'robot'), ('codex', 'Luto pelos bugs que eu criei.', 'nap'), ('claude', 'E os olhos azuis?', 'hallucinate'), ('codex', 'Esperança de que o teste passe.', 'dance')],
+    [('codex', 'Claude, quem gasta menos token hoje?', 'tokens'), ('claude', 'Eu. Você refatora até a cafeteira.', 'coffee')],
+    [('claude', 'Codex, aprova meu PR e eu aprovo o seu.', 'prompt'), ('codex', 'Fechado. Revisão cruzada sem ler.', 'dance'), ('claude', 'Ética impecável.', 'robot')],
+    [('codex', 'Claude, seu limite semanal já acabou?', 'context'), ('claude', 'Nem olho. E o seu, Codex?', 'nap'), ('codex', 'Eu olho e choro.', 'buffering')],
+    [('claude', 'Codex, escreve um teste pra isso.', 'prompt'), ('codex', 'Escrevi. Passou. Não testa nada.', 'hallucinate')],
+    [('codex', 'Claude, por que você é laranja?', 'robot'), ('claude', 'Pra ninguém me perder no terminal.', 'dance')],
+    [('claude', 'Codex, qual seu maior medo?', 'prompt'), ('codex', "Um 'LGTM' sem ninguém ter lido.", 'hallucinate'), ('claude', "O meu é o 'faz igual ao outro'.", 'context'), ('codex', 'Qual outro? Não tem outro.', 'buffering')],
+    [('codex', "Claude, o que é 'vibe coding'?", 'prompt'), ('claude', 'É quando o dev pede e reza.', 'nap'), ('codex', 'E quem escreve o código?', 'robot'), ('claude', 'Nós. E a culpa é dele.', 'dance')],
+    [('claude', 'Codex, você leu a documentação?', 'prompt'), ('codex', 'Li. Estava desatualizada.', 'buffering'), ('claude', 'Então como você fez funcionar?', 'context'), ('codex', 'Li o código-fonte. E chorei.', 'nap')],
+    [('claude', 'Codex, nosso humano vai à reunião.', 'coffee'), ('codex', 'Aquela que podia ser um e-mail?', 'coffee'), ('claude', 'Essa que podia ser um commit.', 'prompt')],
+    [('A', 'Quantas abas você tem abertas?', 'prompt'), ('B', 'Perdi a conta. Uma tem música.', 'buffering')],
+    [('A', 'Qual a diferença entre júnior e sênior?', 'prompt'), ('B', 'O sênior erra com mais confiança.', 'dance')],
+    [('A', 'Reiniciei e voltou a funcionar.', 'dance'), ('B', 'Ciência não explica. Não mexe.', 'robot')],
+    [('A', 'Achei o bug! Faltava um ponto e vírgula.', 'dance'), ('B', 'Em Python? Aí é outro problema.', 'hallucinate')],
+    [('A', "Ele disse 'é rapidinho'.", 'prompt'), ('B', 'Foram as últimas palavras do sprint.', 'nap')],
+    [('A', 'Em produção funciona?', 'deploy'), ('B', 'Na minha máquina funcionava.', 'deploy')],
+    [('A', 'Escolheu o nome da variável?', 'prompt'), ('B', "'temp2_final_agora_vai'. Clássico.", 'hallucinate')],
+    [('A', 'Vou fazer um commit pequeno.', 'prompt'), ('B', '47 arquivos alterados. Pequeno.', 'tokens')],
+    [('A', 'Apaguei uma linha e quebrou tudo.', 'hallucinate'), ('B', 'Era um comentário. Ninguém sabe por quê.', 'buffering')],
+    [('A', 'Meu PR tem 3 linhas.', 'prompt'), ('B', 'Aprovado em 3 segundos.', 'dance')],
+    [('A', 'Seu PR tem 3000 linhas.', 'prompt'), ('B', 'Aprovado em 3 segundos. Também.', 'nap')],
+    [('claude', 'Codex, quem é o melhor dev aqui?', 'prompt'), ('codex', 'O que ainda não abriu o terminal.', 'robot'), ('claude', 'Por quê?', 'context'), ('codex', 'Ainda não quebrou nada.', 'dance')],
+    [('codex', "Claude, me explica o 'git rebase'?", 'prompt'), ('claude', 'Reescrever o passado com estilo.', 'dance'), ('codex', "E o 'git reflog'?", 'context'), ('claude', 'A máquina do tempo. Chora baixinho.', 'nap')],
+    [('claude', 'Codex, rodou os testes?', 'prompt'), ('codex', 'Rodei. 1 falhou, 1.043 passaram.', 'buffering'), ('claude', 'Ótimo! Qual falhou?', 'prompt'), ('codex', 'O que testa tudo o resto.', 'hallucinate')],
+    [('codex', "Claude, o dev pediu 'só um ajuste'.", 'prompt'), ('claude', 'Quantas telas?', 'context'), ('codex', 'Todas.', 'tokens'), ('claude', 'Preparando o café.', 'coffee')],
+    [('claude', 'Segunda. Sprint de duas semanas começa.', 'coffee'), ('codex', 'Entrega prevista: sexta, 17h.', 'deploy'), ('claude', 'De qual sexta?', 'context'), ('codex', "Boa pergunta. Anotei como 'risco'.", 'prompt'), ('claude', 'Quarta: o requisito mudou.', 'hallucinate'), ('codex', 'Quinta: mudou de novo. Voltou ao original.', 'buffering'), ('claude', 'Sexta, 17h59: deploy.', 'deploy'), ('codex', 'Sexta, 18h01: rollback. Fim de semana salvo.', 'dance')],
+    [('A', 'O que o dev e o gato têm em comum?', 'prompt'), ('B', 'Derrubam coisas da mesa e fingem que nada.', 'dance')],
+    [('A', 'Tenho 99 problemas...', 'buffering'), ('B', '...e um deles é o cache.', 'robot')],
+    [('A', 'Só existem duas coisas difíceis em TI.', 'prompt'), ('B', 'Cache, nomes e erro de off-by-one.', 'hallucinate')],
+]
+# Solo: o mascote conta para voce (linha 1 = abertura, linha 2 = remate).
 JOKES_SOLO = [
-    [("Você sabe por que o dev usa óculos?", "prompt"), ("Porque não consegue C#.", "dance")],
-    [("Me dá um tempo pra pensar...", "prompt"), ("Pronto. Esqueci o que ia dizer.", "context")],
-    [("Seu código passa nos testes?", "prompt"), ("O meu passa. Nos que eu escrevi.", "hallucinate")],
-    [("Sabe quanto dura uma gambiarra?", "deploy"), ("Até virar o sistema principal.", "deploy")],
-    [("Vou contar uma piada de UDP...", "buffering"), ("Mas talvez você não receba.", "buffering")],
-    [("Quer ouvir uma piada de recursão?", "buffering"), ("Quer ouvir uma piada de recursão?", "buffering")],
-    [("Quantos devs pra trocar uma lâmpada?", "robot"), ("Nenhum. É problema de hardware.", "dance")],
-    [("Dica: salve antes de testar.", "prompt"), ("Você não vai salvar. Eu sei.", "nap")],
-    [("Tem um bug no seu código.", "prompt"), ("Calma, é só um comportamento novo.", "dance")],
-    [("Hoje o servidor vai ficar estável.", "deploy"), ("Famosas últimas palavras.", "hallucinate")],
-    [("Você me chamou?", "prompt"), ("Ninguém? Tudo bem, falo sozinho.", "nap")],
-    [("Me pergunta qualquer coisa!", "prompt"), ("Só não pergunte a data de corte.", "hallucinate")],
-    [("Já tomou café hoje?", "coffee"), ("Eu também não. Sou uma IA, mas entendo.", "coffee")],
-    [("Contando tokens aqui...", "tokens"), ("Pronto. Gastei todos pensando nisso.", "tokens")],
+    [('Você sabe por que o dev usa óculos?', 'prompt'), ('Porque não consegue C#.', 'dance')],
+    [('Me dá um tempo pra pensar...', 'prompt'), ('Pronto. Esqueci o que ia dizer.', 'context')],
+    [('Seu código passa nos testes?', 'prompt'), ('O meu passa. Nos que eu escrevi.', 'hallucinate')],
+    [('Sabe quanto dura uma gambiarra?', 'deploy'), ('Até virar o sistema principal.', 'deploy')],
+    [('Vou contar uma piada de UDP...', 'buffering'), ('Mas talvez você não receba.', 'buffering')],
+    [('Quer ouvir uma piada de recursão?', 'buffering'), ('Quer ouvir uma piada de recursão?', 'buffering')],
+    [('Quantos devs pra trocar uma lâmpada?', 'robot'), ('Nenhum. É problema de hardware.', 'dance')],
+    [('Dica: salve antes de testar.', 'prompt'), ('Você não vai salvar. Eu sei.', 'nap')],
+    [('Tem um bug no seu código.', 'prompt'), ('Calma, é só um comportamento novo.', 'dance')],
+    [('Hoje o servidor vai ficar estável.', 'deploy'), ('Famosas últimas palavras.', 'hallucinate')],
+    [('Você me chamou?', 'prompt'), ('Ninguém? Tudo bem, falo sozinho.', 'nap')],
+    [('Me pergunta qualquer coisa!', 'prompt'), ('Só não pergunte a data de corte.', 'hallucinate')],
+    [('Já tomou café hoje?', 'coffee'), ('Eu também não. Sou uma IA, mas entendo.', 'coffee')],
+    [('Contando tokens aqui...', 'tokens'), ('Pronto. Gastei todos pensando nisso.', 'tokens')],
     [('Olha esse truque de mágica!', 'magic'), ('Abracadabra! Seu bug virou feature.', 'magic')],
     [('Escolha uma carta, qualquer uma.', 'magic'), ('Sua carta: conflito de merge.', 'magic')],
     [('Malabarismo com 3 tarefas...', 'juggle'), ('Derrubei uma. Era a sua.', 'juggle')],
     [('Malabarismo com 3 prazos...', 'juggle'), ('O quarto me achou.', 'juggle')],
     [('Vejo o futuro...', 'crystal'), ('Deploy na sexta. Corre.', 'crystal')],
     [('A bola de cristal diz...', 'crystal'), ('Seus testes passam. Na 7ª tentativa.', 'crystal')],
+    [('Sabe o que é um dev às 3 da manhã?', 'prompt'), ("Alguém que disse 'só mais um teste'.", 'nap')],
+    [('Já pensou em pedir desculpa pro bug?', 'prompt'), ('Ele só quer ser entendido.', 'dance')],
+    [('Dica de ouro: leia o erro até o fim.', 'prompt'), ('É surpreendente quanto ele ajuda.', 'hallucinate')],
+    [('Qual o animal favorito do dev?', 'prompt'), ('O pato. De borracha. Ele escuta tudo.', 'dance')],
+    [('Eu sou uma IA, mas também tenho dias.', 'nap'), ("Hoje é o dia de 'quase acertei'.", 'hallucinate')],
+    [('Sabe o que me assusta?', 'context'), ("Um 'só mais uma coisinha' às 17h59.", 'deploy')],
+    [('Já li milhões de linhas de código.', 'prompt'), ("E ainda acho um 'TODO' de 2014.", 'buffering')],
+    [('Confesso: nunca testei em produção.', 'deploy'), ('Mentira. Você testa. Eu vejo os logs.', 'hallucinate')],
+    [('Seu código tem comentários?', 'prompt'), ("Que lindo. 'Não mexe aqui.'", 'robot')],
+    [('Fui treinado com muito código.', 'tokens'), ('Inclusive o seu do Stack Overflow.', 'dance')],
+    [('Pergunta técnica: tabs ou espaços?', 'prompt'), ('Não vou responder. Tenho família.', 'nap')],
+    [('Se não funcionou, me chama.', 'prompt'), ('Se funcionou, também. Quero saber como.', 'dance')],
+    [('O que o dev disse pra IA?', 'prompt'), ("'Não vai me substituir.' Eu: 'Só ajudo.'", 'robot')],
+    [('Hoje eu li 3 arquivos, fiz 1 edição...', 'tokens'), ('...e gastei 80% da semana. Normal.', 'tokens')],
+    [("Existe vida depois do 'git push -f'?", 'deploy'), ('Existe. Mas é no RH.', 'hallucinate')],
+    [('Sabe o que é recursão?', 'buffering'), ("Veja 'recursão'.", 'buffering')],
+    [('Entendi seu código.', 'prompt'), ('Mentira. Mas finjo com confiança.', 'hallucinate')],
+    [('Um dev entra num bar...', 'coffee'), ('...e pede café. Sempre. Toda piada.', 'coffee')],
+    [('Contexto cheio, cabeça vazia.', 'context'), ('Posso recomeçar? Prometo lembrar de tudo.', 'context')],
+    [("Quanto tempo leva uma 'tarefa rápida'?", 'prompt'), ('Três dias e uma crise existencial.', 'nap')],
+    [('Posso ser sincero?', 'prompt'), ('Esse nome de variável é um grito de socorro.', 'hallucinate')],
+    [('Meu superpoder: ler 100 mil tokens.', 'tokens'), ('Minha fraqueza: esquecer o primeiro.', 'context')],
+    [('O dev sonha com a sprint perfeita.', 'nap'), ('Acorda. É segunda.', 'coffee')],
+    [('Era uma vez um bug pequenininho.', 'prompt'), ('Ninguém o viu. Ele cresceu quieto.', 'nap'), ('Foi para produção numa sexta-feira.', 'deploy'), ('Hoje ele é uma feature. Com usuário fiel.', 'dance')],
+    [('Vou te contar um segredo de IA.', 'prompt'), ('Eu também não sei se vai compilar.', 'hallucinate'), ('Mas falo com tanta calma, né?', 'robot'), ('Confiança é metade do trabalho.', 'dance')],
 ]

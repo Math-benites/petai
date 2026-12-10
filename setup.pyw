@@ -448,7 +448,7 @@ class Wizard:
 
 
 def main():
-    i18n.set_lang(i18n.detect())
+    i18n.set_lang()
     ap = argparse.ArgumentParser(description="%s installer" % NAME)
     ap.add_argument("--uninstall", action="store_true")
     ap.add_argument("--silent", action="store_true")
