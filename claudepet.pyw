@@ -196,10 +196,7 @@ IDLE_VARIANTS = {"idle": 6, "idle-look-around": 2, "idle-breathe": 2, "laptop": 
 JOKE_EVERY = (40, 110)  # segundos entre uma piada/fala e outra (so com o mascote parado)
 LAPTOP_COOLDOWN = 300  # notebook no idle: no maximo uma vez a cada 5 min
 HELPER_ANIMATIONS = (
-    "laptop", "reading", "writing", "searching-code", "typing", "testing",
-    "thinking", "running-commands", "using-tool", "searching-web", "plan-progress",
-    "directing-helpers", "committing", "waiting-for-you", "server-running", "magic",
-    "juggle", "crystal",
+    "idle-breathe", "idle-look-around", "walking", "idle", "thinking",
 )
 HELPER_COLORS = (
     "#FF936D", "#6BD6AE", "#76B9FF", "#EAA2F2", "#FFCD67", "#FF83A0",
@@ -428,7 +425,7 @@ class Watcher:
         self.big_window = False  # True quando algum contexto passou de 200k tokens => janela de 1M
         self.result = dict(state="asleep", action="", project="Claude", tasks=None, sessions=[], busy=False)
 
-    def helpers_for(self, f, now):
+    def helpers_for(self, f, now, active, finished):
         """Sub-agentes ativos de uma sessao: <sessao>/subagents/agent-*.jsonl (+ .meta.json com 'finished')."""
         d = f.parent / f.stem / "subagents"
         out = []
@@ -442,7 +439,8 @@ class Watcher:
             except OSError:
                 continue
             age = now - st.st_mtime
-            if age > 120:
+            agent_id = e.name[:-6]
+            if age > 120 and agent_id not in active:
                 continue
             meta = {}
             try:
@@ -451,10 +449,13 @@ class Watcher:
             except (OSError, ValueError):
                 pass
             if meta.get("finished") is True:
+                finished.add(agent_id)
+                continue
+            if age > 120:
                 continue
             info = self.analyze(Path(e.path), st, sub=True)
             state = info["state"] if info["kind"] == "tool" else "thinking"
-            out.append(dict(id=e.name[:-6], state=state, age=age,
+            out.append(dict(id=agent_id, state=state, age=age,
                             name=str(meta.get("description") or meta.get("agentType") or tr("act.helper"))[:40]))
         out.sort(key=lambda h: h["age"])
         return out
@@ -605,11 +606,14 @@ class Watcher:
             recs.append(dict(id=f.stem, name=name, st=kind, state=stt, action=action,
                              tasks=info["tasks"], age=age, path=f, ctx_pct=ctx_pct))
         helpers = []
+        active = {h["id"] for h in self.result.get("helpers", ())}
+        finished = set()
         for x in recs:
             if x["age"] < 900:
-                helpers.extend(self.helpers_for(x["path"], now))
+                helpers.extend(self.helpers_for(x["path"], now, active, finished))
+        finished.intersection_update(active)
         r = dict(state="idle" if recs else "asleep", action="", project="Claude", tasks=None, sessions=[], busy=False,
-                 helpers=helpers)
+                 helpers=helpers, helpers_finished=finished)
         if recs:
             pick = next((x for x in recs if x["st"] in ("busy", "wait")), None) or next((x for x in recs if x["st"] == "done"), None) or recs[0]
             r.update(state=pick["state"], action=pick["action"], project=pick["name"], tasks=pick["tasks"],
@@ -681,9 +685,8 @@ class ClaudeSrc:
         """Sub-agentes ativos (mini agents) a desenhar ao lado do mascote."""
         return list((self.app.w or {}).get("helpers") or [])
 
-    def helper_sprite(self, helper, slot):
-        state = helper["state"]
-        name = HELPER_ANIMATIONS[slot % len(HELPER_ANIMATIONS)] if state == "thinking" else state
+    def helper_sprite(self, slot):
+        name = HELPER_ANIMATIONS[slot % len(HELPER_ANIMATIONS)]
         color = HELPER_COLORS[slot % len(HELPER_COLORS)]
         return self.app.sprite(name, {"#DD775B": color, "#B8613F": color})
 
@@ -1296,6 +1299,9 @@ class Pet:
 
     def apply_watch(self):
         self.w = dict(self.watcher.result)
+        pill = self.pills.get("claude")
+        if pill and self.w.get("helpers_finished"):
+            pill.launch_flare(self.w["helpers_finished"])
         if self.watcher.big_window and not self.cfg.get("ctx_big"):  # janela de 1M detectada: lembra
             self.cfg["ctx_big"] = True
             self.save()

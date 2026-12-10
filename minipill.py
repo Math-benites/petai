@@ -2,7 +2,7 @@
 Pensada para ficar em cima da barra de titulo/sistema, camuflada. Usa os mesmos SVGs animados do app.
 Arraste para mover; botao direito: tamanho, tempo de reset e demais opcoes do app."""
 from datetime import datetime, timezone
-from math import ceil
+from math import ceil, cos, sin, tau
 from time import monotonic
 import tkinter as tk
 import tkinter.font as tkfont
@@ -17,6 +17,17 @@ PAD_L, PAD_T = 22.0, 70.0   # folga (em unidades do SVG) a esquerda e acima do c
 SIZES = {"xs": 8, "s": 9, "m": 11}   # pontos da fonte
 VISIBLE_HELPERS = 3
 HELPER_ROTATION_SECONDS = 4
+HELPER_SLIDE = (1, 1, 2, 2)
+# Retângulos em unidades de pixel art: fuzil, granada e tanque em miniatura.
+HELPER_GEAR = (
+    ((0, 2, 12, 4, "#657164"), (1, 1, 8, 2, "#a5b4a0"), (0, 4, 3, 5, "#91623e"),
+     (5, 4, 7, 6, "#657164")),
+    ((2, 0, 5, 2, "#f8b657"), (1, 2, 7, 6, "#789b55"), (2, 6, 6, 7, "#527141"),
+     (2, 3, 3, 5, "#bad17b")),
+    ((0, 5, 13, 8, "#3b4c48"), (1, 3, 12, 6, "#97a760"), (4, 1, 9, 4, "#c1ca86"),
+     (8, 2, 14, 3, "#c1ca86"), (2, 6, 4, 7, "#97a760"), (6, 6, 8, 7, "#97a760"),
+     (10, 6, 12, 7, "#97a760")),
+)
 
 
 class _Scene:
@@ -48,6 +59,9 @@ class MiniPill:
         self.ms, self.cur, self.text, self.drag, self.job = None, None, None, None, None
         self.hms = []
         self.helper_rotation_started = None
+        self.helper_slide_job = None
+        self.helper_centers = []
+        self.flare = None
         self.up = 0              # altura do balao de fala acima da pilula (a janela sobe esse tanto; a pilula nao se mexe)
         self.shown = None        # posicao exibida quando empurrada para nao cobrir a outra pilula (self.xy = a salva)
         self.vis = (0, 0, 0, 0)  # parte visivel dentro da janela: x0, y0, x1, y1
@@ -156,6 +170,10 @@ class MiniPill:
         text = (parts, [(h["id"], h["state"]) for h in shown], start, queued, speech)
         if not force and text == self.text and name == self.cur:
             return
+        if not force and self.text and queued and self.text[3] and start != self.text[2]:
+            if self.helper_slide_job is None:
+                self.slide_helpers(HELPER_SLIDE, self.swap_helpers)
+            return
         pts = SIZES[self.size]
         if self.font is None or self.font.cget("size") != pts:
             self.font = tkfont.Font(family="Consolas", size=pts, weight="bold")
@@ -218,14 +236,24 @@ class MiniPill:
         x = L + padx + pw + gap
         ty = T + Ht / 2
         bottom = T + pady + H                              # base do corpo do mascote principal
-        for i, h in enumerate(shown):
+        self.helper_centers = []
+        gear_scale = max(1, round(s * 4))
+        for i in range(len(shown)):
             hx = x + i * hstep + (hstep - CROP_W * hs) / 2
-            hspr = self.src.helper_sprite(h, start + i)
+            slot = start + i
+            hspr = self.src.helper_sprite(slot)
             hm = self.MiniSprite(scene, hspr, "pillhp%d" % i)
             hm.idx = (start + i) % len(hspr.timeline)
             hm.build(hx - (CROP_X - hspr.vx) * hs, bottom - CROP_H * hs - (CROP_Y - hspr.vy) * hs, hs * hspr.vw,
                      layer="pillhelper")
             self.hms.append(hm)
+            gx = hx + CROP_W * hs / 2
+            gy = bottom - 8 * gear_scale
+            self.helper_centers.append((gx, gy))
+            for x0, y0, x1, y1, color in HELPER_GEAR[slot % len(HELPER_GEAR)]:
+                c.create_rectangle(gx + x0 * gear_scale, gy + y0 * gear_scale,
+                                   gx + x1 * gear_scale, gy + y1 * gear_scale,
+                                   fill=color, width=0, tags="pillhelper")
         x += hzone
         if queued:
             badge = c.create_text(x - 1, T + 1, text=f"+{queued}", fill=WARN, font=self.queue_font, anchor="ne")
@@ -271,6 +299,9 @@ class MiniPill:
                 pass
 
     def stop_helpers(self):
+        if self.helper_slide_job is not None:
+            self.win.after_cancel(self.helper_slide_job)
+            self.helper_slide_job = None
         for hm in self.hms:
             hm.alive = False
             if hm.job:
@@ -279,6 +310,87 @@ class MiniPill:
                 except tk.TclError:
                     pass
         self.hms = []
+
+    def slide_helpers(self, offsets, done=None):
+        self.helper_slide_job = None
+        if offsets:
+            self.c.move("pillhelper", 0, offsets[0])
+            self.helper_slide_job = self.win.after(24, self.slide_helpers, offsets[1:], done)
+        elif done:
+            done()
+
+    def swap_helpers(self):
+        self.refresh(force=True)
+        self.c.move("pillhelper", 0, sum(HELPER_SLIDE))
+        self.slide_helpers(tuple(-offset for offset in reversed(HELPER_SLIDE)))
+
+    def launch_flare(self, finished):
+        if self.flare is not None or not self.helper_centers:
+            return
+        from ctypes import WINFUNCTYPE, windll
+        from ctypes.wintypes import DWORD, HWND, INT
+
+        visible = [agent for agent, _ in self.text[1]]
+        index = next((i for i, agent in enumerate(visible) if agent in finished), 0)
+        x, y = self.helper_centers[index]
+        wx, wy = self.at()
+        a = self.app
+        x, y = wx + x - a.vx, wy + y - a.vy
+        overlay = tk.Toplevel(self.win)
+        overlay.withdraw()
+        overlay.overrideredirect(True)
+        overlay.attributes("-transparentcolor", KEY)
+        overlay.attributes("-topmost", True)
+        overlay.geometry("%dx%d+%d+%d" % (a.vw, a.vh, a.vx, a.vy))
+        canvas = tk.Canvas(overlay, bg=KEY, borderwidth=0, highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        overlay.update_idletasks()
+        user32 = windll.user32
+        ancestor = WINFUNCTYPE(HWND, HWND, DWORD)(("GetAncestor", user32))
+        get_style = WINFUNCTYPE(INT, HWND, INT)(("GetWindowLongW", user32))
+        set_style = WINFUNCTYPE(INT, HWND, INT, INT)(("SetWindowLongW", user32))
+        hwnd = ancestor(overlay.winfo_id(), 2)
+        if not hwnd:
+            overlay.destroy()
+            return
+        set_style(hwnd, -20, get_style(hwnd, -20) | 0x08000020)
+        self.flare = overlay
+        overlay.deiconify()
+        burst_x = max(50, min(a.vw - 50, x + 56))
+        burst_y = max(55, y - a.vh * 0.66)
+        toss_time = 0.3 if y < a.vh / 3 else 0
+        rise_from = a.vh * 0.78 if toss_time else y
+        started = monotonic()
+
+        def frame():
+            elapsed = monotonic() - started
+            canvas.delete("all")
+            if elapsed < toss_time:
+                py = y + (rise_from - y) * (elapsed / toss_time) ** 2
+                canvas.create_rectangle(x - 3, py - 3, x + 3, py + 3, fill="#ffab50", outline="")
+            elif elapsed < toss_time + 0.7:
+                progress = (elapsed - toss_time) / 0.7
+                px = x + (burst_x - x) * progress
+                py = rise_from + (burst_y - rise_from) * progress
+                canvas.create_line(px, py, px - 7, py + 32, fill="#e15a36", width=3)
+                canvas.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#fff398", outline="")
+            elif elapsed < toss_time + 1.35:
+                progress = (elapsed - toss_time - 0.7) / 0.65
+                radius = 8 + 64 * progress
+                for i in range(24):
+                    angle = tau * i / 24
+                    px = burst_x + cos(angle) * radius * (0.7 + 0.15 * (i % 3))
+                    py = burst_y + sin(angle) * radius + 32 * progress ** 2
+                    size = max(1, round(5 * (1 - progress)))
+                    color = ("#fff398", "#ffab50", "#ed6345")[i % 3]
+                    canvas.create_rectangle(px - size, py - size, px + size, py + size, fill=color, width=0)
+            else:
+                self.flare = None
+                overlay.destroy()
+                return
+            overlay.after(16, frame)
+
+        frame()
 
     def keep_on_top(self):
         """A barra de tarefas do Windows tambem e 'sempre no topo': quando ela recebe um clique passa por cima da pill.
