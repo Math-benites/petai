@@ -683,8 +683,8 @@ class ClaudeSrc:
 
     def helper_sprite(self, helper, slot):
         state = helper["state"]
-        name = HELPER_ANIMATIONS[slot] if state == "thinking" else state
-        color = HELPER_COLORS[slot]
+        name = HELPER_ANIMATIONS[slot % len(HELPER_ANIMATIONS)] if state == "thinking" else state
+        color = HELPER_COLORS[slot % len(HELPER_COLORS)]
         return self.app.sprite(name, {"#DD775B": color, "#B8613F": color})
 
 
