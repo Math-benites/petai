@@ -158,7 +158,36 @@ def local_estimate(limit_tokens):
 
 
 # ---------- API real ----------
-def fetch_api():
+def refresh_token(oauth):
+    """Token expirado: renova com o refreshToken e grava de volta (atomico) em .credentials.json.
+    O refreshToken roda a cada uso, entao o novo par PRECISA ser salvo. Retorna o oauth novo ou None."""
+    rt = oauth.get("refreshToken")
+    if not rt:
+        return None
+    body = json.dumps({"grant_type": "refresh_token", "refresh_token": rt,
+                       "client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e"}).encode()
+    req = urllib.request.Request("https://console.anthropic.com/v1/oauth/token", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "PETAI/1.5"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            n = json.loads(r.read().decode("utf-8"))
+        full = json.loads(CRED.read_text(encoding="utf-8"))
+        o = full.get("claudeAiOauth", {})
+        if o.get("refreshToken") != rt:  # outro processo (Claude Code) ja renovou: usa o dele
+            return o if o.get("accessToken") else None
+        o["accessToken"] = n["access_token"]
+        o["refreshToken"] = n.get("refresh_token") or rt
+        o["expiresAt"] = int((time.time() + int(n.get("expires_in", 28800))) * 1000)
+        full["claudeAiOauth"] = o
+        tmp = CRED.with_suffix(".tmp")
+        tmp.write_text(json.dumps(full), encoding="utf-8")
+        os.replace(tmp, CRED)
+        return o
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
+        return None
+
+
+def fetch_api(retried=False):
     """Retorna (data|None, status, plano)."""
     if not CRED.exists():
         return None, tr("api.nocred"), ""
@@ -171,8 +200,11 @@ def fetch_api():
     if not token:
         return None, tr("api.notoken"), plan
     exp = oauth.get("expiresAt")
-    if exp and time.time() * 1000 >= exp:
-        return None, tr("api.expired"), plan
+    if exp and time.time() * 1000 >= exp - 60000:
+        oauth = refresh_token(oauth)
+        if not oauth:
+            return None, tr("api.expired"), plan
+        token = oauth["accessToken"]
     req = urllib.request.Request(
         "https://api.anthropic.com/api/oauth/usage",
         headers={
@@ -185,6 +217,8 @@ def fetch_api():
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
+        if e.code == 401 and not retried and refresh_token(oauth):
+            return fetch_api(True)
         return None, "API %d" % e.code, plan
     except (urllib.error.URLError, OSError):
         return None, tr("api.nonet"), plan
